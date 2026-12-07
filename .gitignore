@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------
+# Personal data and secrets: never commit (public repo)
+# ---------------------------------------------------------------
+data/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+credentials*.json
+token*.json
+
+# ---------------------------------------------------------------
+# Python (apps/api, apps/mcp, packages/evals)
+# uv.lock and .python-version ARE committed
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------------------------------------------------------------
+# Node / Next.js / extension (apps/web, apps/extension)
+# lockfiles ARE committed
+# ---------------------------------------------------------------
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+apps/extension/*.zip
+apps/extension/*.crx
+
+# ---------------------------------------------------------------
+# Evals output (results can contain CV-derived text)
+# ---------------------------------------------------------------
+packages/evals/results/
+packages/evals/runs/
+
+# ---------------------------------------------------------------
+# Infra / cloud
+# ---------------------------------------------------------------
+.terraform/
+*.tfstate
+*.tfstate.*
+.gcloud/
+
+# ---------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.claude/settings.local.json
