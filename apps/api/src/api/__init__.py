@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from api!")
+"""Hirehound backend API and workers."""
