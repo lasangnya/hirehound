@@ -30,6 +30,16 @@ docs            Spec, task list, learnings
 
 See [docs/SPEC.md](docs/SPEC.md) for the full design.
 
+## Run locally (so far)
+
+Needs Docker and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cp .env.example .env          # then change the passwords
+docker compose up -d          # Postgres 16 + pgvector on localhost:5432
+cd apps/api && uv run fastapi dev src/api/main.py   # http://localhost:8000/docs
+```
+
 ## Privacy
 
 Hirehound is a single-user tool you run yourself. Your CV, applications and API keys stay in `data/` and `.env`, which are never committed.
