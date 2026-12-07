@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Required, no default: fail at startup if missing. SecretStr hides the
     # password in logs and reprs; call .get_secret_value() to use it.
     database_url: SecretStr
+    # Save full LLM prompts/responses (they contain CV text). On locally for
+    # debugging and evals; keep off in the cloud.
+    llm_store_payloads: bool = False
 
 
 @lru_cache
