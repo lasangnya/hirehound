@@ -27,3 +27,10 @@ def test_database_password_not_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HIREHOUND_DATABASE_URL", URL)
 
     assert "s3cret" not in repr(Settings(_env_file=None))
+
+
+def test_empty_api_key_means_not_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HIREHOUND_DATABASE_URL", URL)
+    monkeypatch.setenv("HIREHOUND_OPENAI_API_KEY", "")
+
+    assert Settings(_env_file=None).openai_api_key is None

@@ -3,11 +3,12 @@
 Local and cloud differ only in their environment, never in code.
 """
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # config.py -> api -> src -> apps/api -> apps -> repo root
@@ -32,6 +33,23 @@ class Settings(BaseSettings):
     # Save full LLM prompts/responses (they contain CV text). On locally for
     # debugging and evals; keep off in the cloud.
     llm_store_payloads: bool = False
+
+    # --- LLM (see api/llm). Model prices live in api/llm/pricing.py.
+    openai_api_key: SecretStr | None = None  # optional: only LLM features need it
+    openai_base_url: str | None = None  # another OpenAI-compatible server, e.g. Ollama
+    llm_small_model: str = "gpt-6-luna"  # extraction, scoring
+    llm_strong_model: str = "gpt-6.2-sol"  # letters, tailored CVs
+    llm_fallback_model: str | None = "gpt-6.1-terra"  # when the main model keeps failing
+    llm_monthly_budget_usd: Decimal = Field(default=Decimal("5"), ge=0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_timeout_s: float = Field(default=60, gt=0)
+    llm_max_output_tokens: int = Field(default=4096, gt=0)
+
+    @field_validator("openai_api_key", "openai_base_url", "llm_fallback_model", mode="before")
+    @classmethod
+    def empty_means_unset(cls, value: object) -> object:
+        """`HIREHOUND_OPENAI_API_KEY=` (empty, as in .env.example) means "not set"."""
+        return None if value == "" else value
 
 
 @lru_cache
