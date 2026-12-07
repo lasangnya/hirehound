@@ -16,12 +16,30 @@ concurrency:
 
 jobs:
   api:
-    name: API (ruff, mypy, pytest)
+    name: API (ruff, mypy, alembic, pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: apps/api
+    # A throwaway Postgres + pgvector next to the job (same image as docker-compose.yml)
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hirehound
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: hirehound
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hirehound"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      HIREHOUND_ENV: test
+      HIREHOUND_DATABASE_URL: postgresql+psycopg://hirehound:ci-only-password@localhost:5432/hirehound
     steps:
       # Actions are pinned to a commit SHA (a tag can be moved); version in the comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +60,12 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Type check (mypy)
-        run: uv run mypy src tests
+        run: uv run mypy src tests migrations
+
+      # Migrations apply cleanly, and models and migrations match (fails if a
+      # model changed without a new migration)
+      - name: Migrations (alembic)
+        run: uv run alembic upgrade head && uv run alembic check
 
       - name: Tests (pytest)
         run: uv run pytest

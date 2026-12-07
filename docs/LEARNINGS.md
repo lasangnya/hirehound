@@ -33,3 +33,14 @@ One short entry per task: what I learned, what I decided and why.
 - **`uv sync --locked`:** fails if `uv.lock` doesn't match `pyproject.toml`, so a forgotten lock update can't slip through. `ruff format --check` fails instead of rewriting files.
 - **Decided:** actions pinned to commit SHAs (tags can be moved to other code: a supply-chain risk); `permissions: contents: read` so the workflow token can't write to the repo; `concurrency` cancels outdated runs.
 - **Decided:** tests must run without a `.env` or database (CI has neither); tests that need Postgres will get a service container later.
+
+## Phase 1: Alembic migrations and first tables (2026-12-08)
+
+- **SQLAlchemy 2 models:** a class per table, `Mapped[str | None]` decides the column type *and* whether it's nullable (like a Room `@Entity` with Kotlin nullability). `server_default` is set by Postgres; `default` by Python.
+- **Async sessions:** `flush()` sends SQL inside the transaction (you get ids/defaults back), `commit()` makes it permanent. `expire_on_commit=False` because async code can't lazy-load attributes after a commit.
+- **Alembic:** `revision --autogenerate` diffs models against the database and writes a migration; always read it, since it can't see extensions and treats renames as drop + add. `alembic check` fails if models changed without a migration (now in CI).
+- **Naming convention on `MetaData`:** constraints get predictable names (`uq_jobs_source_source_id`), so migrations are stable and errors are readable.
+- **Test database pattern:** a fresh `hirehound_test` is created and migrated once per run; every test runs in a transaction rolled back at the end (savepoints let the code under test call `commit()`). CI gets Postgres from a `services:` container.
+- **Decided:** UUID ids (safe to create in the extension/cloud, don't leak row counts); enums stored as plain text (new sources need no migration); money as `Numeric(10, 6)`, never float; `raw` JSONB keeps the original ad for re-parsing.
+- **Decided:** `llm_calls` holds only cost/speed; full prompts and responses go to `llm_call_payloads`, written only when `HIREHOUND_LLM_STORE_PAYLOADS=true` (local yes, cloud no) because they contain CV text. Langfuse comes in Phase 7.
+- **Decided:** one active CV enforced by the database (partial unique index `WHERE is_active`), not just by app code.

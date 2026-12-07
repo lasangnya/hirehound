@@ -9,7 +9,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] CI: ruff, mypy and pytest on every push
 
 ## Phase 1: Backend and LLM layer
-- [ ] Alembic migrations and first tables: jobs, profile, llm_calls (learn: SQLAlchemy, Alembic)
+- [x] Alembic migrations and first tables: jobs, profile, llm_calls (learn: SQLAlchemy, Alembic)
 - [ ] LLM layer: one interface for Ollama + one API provider, Pydantic-validated output, retries, fallback, token/cost/latency logging (learn: structured output, tool calling)
 - [ ] CV parser: CV into structured skills and experience
 - [ ] Bundesagentur API connector and common job schema
