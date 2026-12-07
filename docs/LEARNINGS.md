@@ -17,3 +17,12 @@ One short entry per task: what I learned, what I decided and why.
 - **FastAPI dependencies:** `Depends(get_settings)` injects settings into the endpoint (like Hilt/Koin injection). Tests swap it with `app.dependency_overrides`, so they never read the real `.env`.
 - **pytest:** plain functions named `test_*` with bare `assert`; `TestClient` calls the app in-process, no server needed.
 - **Decided:** mypy in strict mode with the pydantic plugin from day one (cheaper than adding types later); the return type annotation doubles as FastAPI's response model.
+
+## Phase 0: Docker Compose + Postgres/pgvector, .env.example (2026-12-07)
+
+- **Compose:** one file describes the local services. `${VAR:?msg}` makes compose refuse to start if a value is missing from `.env`; `$${VAR}` passes a literal `$` through to the container's shell.
+- **Named volume (`db-data`):** data survives stopping and restarting; only `docker compose down -v` deletes it.
+- **Healthcheck:** `pg_isready` marks the container "healthy" only when Postgres accepts connections; later the api service will wait on it.
+- **Decided:** one `.env` at the repo root for both compose and the API (config.py finds it by path, so it works from any folder). Real env vars override it, which is how Cloud Run will work.
+- **Decided:** `database_url` is a required `SecretStr`: missing means a clear startup error; the password shows as `**********` in logs.
+- **Decided:** port bound to `127.0.0.1` so the database isn't reachable from the local network. The `vector` extension will be created in the first Alembic migration, not by hand.
