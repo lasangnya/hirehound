@@ -26,3 +26,10 @@ One short entry per task: what I learned, what I decided and why.
 - **Decided:** one `.env` at the repo root for both compose and the API (config.py finds it by path, so it works from any folder). Real env vars override it, which is how Cloud Run will work.
 - **Decided:** `database_url` is a required `SecretStr`: missing means a clear startup error; the password shows as `**********` in logs.
 - **Decided:** port bound to `127.0.0.1` so the database isn't reachable from the local network. The `vector` extension will be created in the first Alembic migration, not by hand.
+
+## Phase 0: CI with GitHub Actions (2026-12-07)
+
+- **GitHub Actions:** a YAML file in `.github/workflows/` runs on GitHub's machines on every push to `main` and every PR. A job is a fresh VM; steps are shell commands or reusable actions (like Gradle plugins).
+- **`uv sync --locked`:** fails if `uv.lock` doesn't match `pyproject.toml`, so a forgotten lock update can't slip through. `ruff format --check` fails instead of rewriting files.
+- **Decided:** actions pinned to commit SHAs (tags can be moved to other code: a supply-chain risk); `permissions: contents: read` so the workflow token can't write to the repo; `concurrency` cancels outdated runs.
+- **Decided:** tests must run without a `.env` or database (CI has neither); tests that need Postgres will get a service container later.

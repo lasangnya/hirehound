@@ -6,7 +6,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Repo: MIT licence, .gitignore (Python, Node, .env, data/), README stub, monorepo folders (folders and `apps/api` uv init already exist)
 - [x] apps/api: add dependencies (fastapi[standard], pydantic-settings, sqlalchemy, alembic, psycopg[binary], pgvector; dev: ruff, mypy, pytest), FastAPI health endpoint, settings from .env, first test (learn: uv, pyproject, pytest)
 - [x] docker-compose.yml with Postgres + pgvector; .env.example committed, .env ignored
-- [ ] CI: ruff, mypy and pytest on every push
+- [x] CI: ruff, mypy and pytest on every push
 
 ## Phase 1: Backend and LLM layer
 - [ ] Alembic migrations and first tables: jobs, profile, llm_calls (learn: SQLAlchemy, Alembic)

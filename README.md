@@ -1,5 +1,7 @@
 # Hirehound
 
+[![CI](https://github.com/lasangnya/hirehound/actions/workflows/ci.yml/badge.svg)](https://github.com/lasangnya/hirehound/actions/workflows/ci.yml)
+
 Open-source job copilot. It finds fresh job ads, explains why each one fits your CV (with quotes from the ad), shows your skill gaps, and helps you apply with a tailored CV and cover letter, only with your approval.
 
 > **Status:** early development. Nothing runs yet. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
