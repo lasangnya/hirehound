@@ -1,0 +1,307 @@
+"""LlmClient: the one way the app talks to language models.
+
+    result = await llm.generate(Purpose.CV_PARSE, messages, ParsedCv)
+    result.value  # a validated ParsedCv
+
+Per call it: checks the monthly budget, picks the model for the purpose's tier,
+retries transient errors with exponential backoff, validates the output (one
+repair attempt), falls back to another model if needed, and logs every attempt
+to llm_calls with tokens, cost and latency.
+"""
+
+import asyncio
+import logging
+import random
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from api.config import Settings
+from api.db import get_sessionmaker
+from api.llm.call_log import CallLog, CallRecord, DbCallLog
+from api.llm.errors import (
+    BudgetExceededError,
+    ConfigLlmError,
+    InvalidOutputError,
+    LlmError,
+    TransientLlmError,
+)
+from api.llm.pricing import cost_usd, price_for
+from api.llm.providers.base import Provider
+from api.llm.providers.openai import OpenAIProvider
+from api.llm.types import LlmResult, Message, ProviderResponse, Purpose, Tier
+from api.models import LlmCallStatus
+
+logger = logging.getLogger(__name__)
+
+REPAIR_PROMPT = (
+    "Your previous answer did not match the required JSON schema. "
+    "Validation errors:\n{errors}\n\nReply again with only the corrected JSON."
+)
+
+Sleep = Callable[[float], Awaitable[None]]
+
+
+@dataclass
+class _Totals:
+    """Adds up all calls that produced one result (e.g. first try + repair)."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Decimal = Decimal(0)
+    latency_ms: int = 0
+
+    def add(self, response: ProviderResponse, cost: Decimal, latency_ms: int) -> None:
+        self.input_tokens += response.input_tokens
+        self.output_tokens += response.output_tokens
+        self.cost_usd += cost
+        self.latency_ms += latency_ms
+
+
+@dataclass
+class _InvalidOutput(Exception):
+    text: str
+    error: ValidationError
+    totals: _Totals = field(default_factory=_Totals)
+
+
+class LlmClient:
+    def __init__(
+        self,
+        provider: Provider,
+        call_log: CallLog,
+        *,
+        small_model: str,
+        strong_model: str,
+        fallback_model: str | None,
+        monthly_budget_usd: Decimal,
+        max_retries: int = 2,
+        timeout_s: float = 60,
+        max_output_tokens: int = 4096,
+        retry_base_delay_s: float = 1.0,
+        sleep: Sleep = asyncio.sleep,  # tests pass a fake to skip waiting
+    ) -> None:
+        self._provider = provider
+        self._log = call_log
+        self._models = {Tier.SMALL: small_model, Tier.STRONG: strong_model}
+        self._fallback = fallback_model
+        self._budget = monthly_budget_usd
+        self._max_retries = max_retries
+        self._timeout_s = timeout_s
+        self._max_output_tokens = max_output_tokens
+        self._base_delay = retry_base_delay_s
+        self._sleep = sleep
+        # Fail at startup, not on the first call, if a model has no price
+        for model in (small_model, strong_model, fallback_model):
+            if model:
+                price_for(model)
+
+    async def generate[T: BaseModel](
+        self, purpose: Purpose, messages: Sequence[Message], schema: type[T]
+    ) -> LlmResult[T]:
+        """Structured output: the result is validated against `schema`."""
+        return await self._run(purpose, messages, schema)
+
+    async def generate_text(self, purpose: Purpose, messages: Sequence[Message]) -> LlmResult[str]:
+        """Free text (e.g. a cover letter draft)."""
+        return await self._run(purpose, messages, None)
+
+    # --- internals
+
+    async def _run(
+        self, purpose: Purpose, messages: Sequence[Message], schema: type[Any] | None
+    ) -> LlmResult[Any]:
+        spent = await self._log.spent_this_month()
+        if spent >= self._budget:
+            raise BudgetExceededError(
+                f"spent ${spent} of ${self._budget} this month "
+                "(raise HIREHOUND_LLM_MONTHLY_BUDGET_USD to continue)"
+            )
+
+        primary = self._models[purpose.tier]
+        models = [primary]
+        if self._fallback and self._fallback != primary:
+            models.append(self._fallback)
+
+        for index, model in enumerate(models):
+            is_fallback = index > 0
+            try:
+                return await self._with_repair(purpose, model, messages, schema, is_fallback)
+            except LlmError as error:
+                if not error.fallback_useful or is_fallback or len(models) == 1:
+                    raise
+                logger.warning("model %s failed (%s), trying fallback %s", model, error, models[1])
+        raise AssertionError("unreachable")
+
+    async def _with_repair(
+        self,
+        purpose: Purpose,
+        model: str,
+        messages: Sequence[Message],
+        schema: type[Any] | None,
+        is_fallback: bool,
+    ) -> LlmResult[Any]:
+        """Call once; if the output fails validation, show the model its errors once."""
+        totals = _Totals()
+        conversation = list(messages)
+        for round_number in (1, 2):
+            try:
+                value = await self._with_retries(
+                    purpose, model, conversation, schema, is_fallback, totals
+                )
+            except _InvalidOutput as invalid:
+                if round_number == 2:
+                    raise InvalidOutputError(str(invalid.error)) from invalid.error
+                conversation += [
+                    Message(role="assistant", content=invalid.text),
+                    Message(role="user", content=REPAIR_PROMPT.format(errors=invalid.error)),
+                ]
+                continue
+            return LlmResult[Any](
+                value=value,
+                model=model,
+                used_fallback=is_fallback,
+                input_tokens=totals.input_tokens,
+                output_tokens=totals.output_tokens,
+                cost_usd=totals.cost_usd,
+                latency_ms=totals.latency_ms,
+            )
+        raise AssertionError("unreachable")
+
+    async def _with_retries(
+        self,
+        purpose: Purpose,
+        model: str,
+        messages: Sequence[Message],
+        schema: type[Any] | None,
+        is_fallback: bool,
+        totals: _Totals,
+    ) -> Any:
+        """Retry transient errors: wait 1s, 2s, 4s... (plus jitter) between attempts."""
+        for attempt in range(self._max_retries + 1):
+            try:
+                return await self._attempt(purpose, model, messages, schema, is_fallback, totals)
+            except TransientLlmError:
+                if attempt == self._max_retries:
+                    raise
+                delay = self._base_delay * 2**attempt
+                # Jitter: random extra wait so many clients don't retry in lockstep
+                await self._sleep(delay + random.uniform(0, delay / 4))
+        raise AssertionError("unreachable")
+
+    async def _attempt(
+        self,
+        purpose: Purpose,
+        model: str,
+        messages: Sequence[Message],
+        schema: type[Any] | None,
+        is_fallback: bool,
+        totals: _Totals,
+    ) -> Any:
+        """One provider call, validated and logged."""
+        request = {
+            "model": model,
+            "messages": [m.model_dump() for m in messages],
+            "schema": schema.__name__ if schema else None,
+            "max_output_tokens": self._max_output_tokens,
+        }
+        started = time.monotonic()
+        try:
+            response = await self._provider.complete(
+                model=model,
+                messages=messages,
+                schema=schema,
+                max_output_tokens=self._max_output_tokens,
+                timeout_s=self._timeout_s,
+            )
+        except LlmError as error:
+            await self._record(purpose, model, LlmCallStatus.ERROR, started, request, error=error)
+            raise
+
+        latency_ms = _ms_since(started)
+        cost = cost_usd(
+            model, response.input_tokens, response.cached_input_tokens, response.output_tokens
+        )
+        totals.add(response, cost, latency_ms)
+
+        value: Any = response.text
+        if schema is not None:
+            try:
+                value = schema.model_validate_json(response.text)
+            except ValidationError as error:
+                # Still logged with its cost: invalid output is paid for too
+                await self._record(
+                    purpose, model, LlmCallStatus.ERROR, started, request,
+                    response=response, cost=cost, error=InvalidOutputError(str(error)),
+                )  # fmt: skip
+                raise _InvalidOutput(response.text, error) from error
+
+        status = LlmCallStatus.FALLBACK if is_fallback else LlmCallStatus.OK
+        await self._record(purpose, model, status, started, request, response=response, cost=cost)
+        return value
+
+    async def _record(
+        self,
+        purpose: Purpose,
+        model: str,
+        status: LlmCallStatus,
+        started: float,
+        request: dict[str, Any],
+        *,
+        response: ProviderResponse | None = None,
+        cost: Decimal = Decimal(0),
+        error: LlmError | None = None,
+    ) -> None:
+        latency_ms = _ms_since(started)
+        # Metadata only in the app log: never prompt or response text
+        logger.info(
+            "llm %s %s %s: %s in / %s out tokens, $%s, %d ms",
+            purpose, model, status,
+            response.input_tokens if response else 0,
+            response.output_tokens if response else 0,
+            cost, latency_ms,
+        )  # fmt: skip
+        await self._log.record(
+            CallRecord(
+                provider=self._provider.name,
+                model=model,
+                purpose=purpose.value,
+                status=status,
+                input_tokens=response.input_tokens if response else 0,
+                output_tokens=response.output_tokens if response else 0,
+                latency_ms=latency_ms,
+                cost_usd=cost,
+                error=f"{type(error).__name__}: {error}" if error else None,
+                request=request,
+                response=response.text if response else None,
+            )
+        )
+
+
+def _ms_since(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
+
+
+def build_llm_client(settings: Settings) -> LlmClient:
+    """The app's client, from settings. Needs HIREHOUND_OPENAI_API_KEY."""
+    if settings.openai_api_key is None:
+        raise ConfigLlmError("HIREHOUND_OPENAI_API_KEY is not set (add it to .env)")
+    provider = OpenAIProvider(
+        api_key=settings.openai_api_key.get_secret_value(),
+        base_url=settings.openai_base_url,
+    )
+    return LlmClient(
+        provider,
+        DbCallLog(get_sessionmaker(), store_payloads=settings.llm_store_payloads),
+        small_model=settings.llm_small_model,
+        strong_model=settings.llm_strong_model,
+        fallback_model=settings.llm_fallback_model,
+        monthly_budget_usd=settings.llm_monthly_budget_usd,
+        max_retries=settings.llm_max_retries,
+        timeout_s=settings.llm_timeout_s,
+        max_output_tokens=settings.llm_max_output_tokens,
+    )

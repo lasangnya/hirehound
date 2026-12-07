@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi[standard]>=0.165.2",
+    "openai>=3.66.0",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.4",
@@ -45,3 +46,4 @@ testpaths = ["tests"]
 # async def test_* functions run on an event loop without a decorator
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = ["live: calls a real LLM API (costs money; opt in with HIREHOUND_RUN_LIVE_TESTS=1)"]
