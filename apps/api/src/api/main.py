@@ -1,0 +1,23 @@
+"""FastAPI entry point. Run with: uv run fastapi dev src/api/main.py"""
+
+from importlib.metadata import version
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI
+from pydantic import BaseModel
+
+from api.config import Settings, get_settings
+
+app = FastAPI(title="Hirehound API", version=version("api"))
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    env: str
+    version: str
+
+
+@app.get("/health")
+def health(settings: Annotated[Settings, Depends(get_settings)]) -> HealthResponse:
+    """Liveness check for Docker and Cloud Run."""
+    return HealthResponse(status="ok", env=settings.env, version=app.version)
