@@ -6,8 +6,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CHAR,
+    Computed,
     DateTime,
     Enum,
     ForeignKey,
@@ -19,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.db import Base
@@ -42,6 +44,24 @@ class RemoteType(StrEnum):
     HYBRID = "hybrid"
     REMOTE = "remote"
     UNKNOWN = "unknown"
+
+
+# Vector size of HIREHOUND_LLM_EMBEDDING_MODEL (text-embedding-3-small).
+# Another model with another size needs a migration and re-embedding.
+EMBEDDING_DIMENSIONS = 1536
+
+
+class ChunkSection(StrEnum):
+    """What part of an ad a chunk is. Matching compares CV skills mostly
+    with REQUIREMENTS and NICE_TO_HAVE, not with BENEFITS."""
+
+    OVERVIEW = "overview"  # title, company, location: one short chunk per job
+    RESPONSIBILITIES = "responsibilities"
+    REQUIREMENTS = "requirements"
+    NICE_TO_HAVE = "nice_to_have"
+    BENEFITS = "benefits"
+    ABOUT = "about"  # the company, the team
+    OTHER = "other"  # unrecognised heading, or text before the first heading
 
 
 class RunStatus(StrEnum):
@@ -112,6 +132,9 @@ class Job(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # When chunks and embeddings were last built; None or older than updated_at
+    # means the job needs (re)indexing
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Profile(Base):
@@ -193,3 +216,46 @@ class IngestRun(Base):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobChunk(Base):
+    """One section of a job ad, with its embedding and full-text vector.
+
+    Ad text is untrusted input: it's searched and quoted, never followed.
+    """
+
+    __tablename__ = "job_chunks"
+    __table_args__ = (
+        UniqueConstraint("job_id", "position"),
+        # HNSW: an approximate nearest-neighbour graph, fast "most similar" search.
+        # vector_cosine_ops: the <=> operator (cosine distance) uses this index.
+        Index(
+            "ix_job_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        # GIN: an inverted index (word -> rows), for full-text search on `search`
+        Index("ix_job_chunks_search_gin", "search", postgresql_using="gin"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    position: Mapped[int]  # order within the ad, from 0
+    section: Mapped[ChunkSection] = mapped_column(text_enum(ChunkSection))
+    heading: Mapped[str | None] = mapped_column(Text)  # as written in the ad
+    content: Mapped[str] = mapped_column(Text)
+    language: Mapped[str | None] = mapped_column(String(8))  # the job's language
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    embedding_model: Mapped[str] = mapped_column(String(128))
+    # Kept up to date by Postgres from heading + content. German text gets German
+    # stemming ("Entwicklerin" -> "entwickl"), everything else English.
+    search: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector(CASE WHEN language = 'de' THEN 'german'::regconfig "
+            "ELSE 'english'::regconfig END, coalesce(heading, '') || ' ' || content)",
+            persisted=True,
+        ),
+    )
+    created_at: Mapped[datetime] = created_at()

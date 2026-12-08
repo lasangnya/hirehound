@@ -28,6 +28,8 @@ PRICES: dict[str, Price] = {
     "gpt-6.1-terra": Price(Decimal("1.00"), Decimal("0.05"), Decimal("5.00")),
     "gpt-6-luna": Price(Decimal("0.10"), Decimal("0.01"), Decimal("0.50")),
     "gpt-5.6-luna": Price(Decimal("0.20"), Decimal("0.02"), Decimal("1.20")),
+    # Embeddings: input only (no output tokens, no cache discount)
+    "text-embedding-3-small": Price(Decimal("0.02"), Decimal("0.02"), Decimal("0")),
 }
 
 

@@ -11,6 +11,7 @@ with tokens, cost and latency.
 """
 
 import asyncio
+import functools
 import logging
 import random
 import time
@@ -29,6 +30,7 @@ from api.llm.errors import (
     ConfigLlmError,
     InvalidOutputError,
     LlmError,
+    PermanentLlmError,
     TransientLlmError,
 )
 from api.llm.pricing import cost_usd, price_for
@@ -36,7 +38,15 @@ from api.llm.providers.base import Provider
 from api.llm.providers.ollama import OllamaProvider
 from api.llm.providers.openai import OpenAIProvider
 from api.llm.routing import ProviderName, parse_model
-from api.llm.types import LlmResult, Message, ProviderResponse, Purpose, Tier
+from api.llm.types import (
+    EmbeddingResponse,
+    EmbedResult,
+    LlmResult,
+    Message,
+    ProviderResponse,
+    Purpose,
+    Tier,
+)
 from api.models import LlmCallStatus
 
 logger = logging.getLogger(__name__)
@@ -82,6 +92,7 @@ class LlmClient:
         strong_model: str,
         fallback_model: str | None,
         monthly_budget_usd: Decimal,
+        embedding_model: str | None = None,
         max_retries: int = 2,
         timeout_s: float = 60,
         max_output_tokens: int = 4096,
@@ -92,6 +103,7 @@ class LlmClient:
         self._log = call_log
         self._models = {Tier.SMALL: small_model, Tier.STRONG: strong_model}
         self._fallback = fallback_model
+        self._embedding_model = embedding_model
         self._budget = monthly_budget_usd
         self._max_retries = max_retries
         self._timeout_s = timeout_s
@@ -99,7 +111,7 @@ class LlmClient:
         self._base_delay = retry_base_delay_s
         self._sleep = sleep
         # Fail at startup, not on the first call, if a model can't be served
-        for model in (small_model, strong_model, fallback_model):
+        for model in (small_model, strong_model, fallback_model, embedding_model):
             if model:
                 price_for(model)
                 if parse_model(model).provider not in providers:
@@ -115,17 +127,46 @@ class LlmClient:
         """Free text (e.g. a cover letter draft)."""
         return await self._run(purpose, messages, None)
 
+    async def embed(self, purpose: Purpose, texts: Sequence[str]) -> EmbedResult:
+        """One vector per text, in order, from the embedding model.
+
+        Retried on transient errors, but never sent to the fallback model:
+        another model's vectors live in a different space and couldn't be
+        compared with the ones already stored.
+        """
+        if self._embedding_model is None:
+            raise ConfigLlmError("no embedding model set (HIREHOUND_LLM_EMBEDDING_MODEL)")
+        if not texts:
+            return EmbedResult(
+                vectors=[], model=self._embedding_model, input_tokens=0,
+                cost_usd=Decimal(0), latency_ms=0,
+            )  # fmt: skip
+        await self._check_budget()
+        model = self._embedding_model
+        started = time.monotonic()
+        response = await self._with_retries(lambda: self._embed_attempt(purpose, model, texts))
+        return EmbedResult(
+            vectors=response.vectors,
+            model=model,
+            input_tokens=response.input_tokens,
+            cost_usd=cost_usd(model, response.input_tokens, 0, 0),
+            latency_ms=_ms_since(started),
+        )
+
     # --- internals
 
-    async def _run(
-        self, purpose: Purpose, messages: Sequence[Message], schema: type[Any] | None
-    ) -> LlmResult[Any]:
+    async def _check_budget(self) -> None:
         spent = await self._log.spent_this_month()
         if spent >= self._budget:
             raise BudgetExceededError(
                 f"spent ${spent} of ${self._budget} this month "
                 "(raise HIREHOUND_LLM_MONTHLY_BUDGET_USD to continue)"
             )
+
+    async def _run(
+        self, purpose: Purpose, messages: Sequence[Message], schema: type[Any] | None
+    ) -> LlmResult[Any]:
+        await self._check_budget()
 
         primary = self._models[purpose.tier]
         models = [primary]
@@ -155,9 +196,10 @@ class LlmClient:
         conversation = list(messages)
         for round_number in (1, 2):
             try:
-                value = await self._with_retries(
-                    purpose, model, conversation, schema, is_fallback, totals
+                attempt = functools.partial(
+                    self._attempt, purpose, model, conversation, schema, is_fallback, totals
                 )
+                value = await self._with_retries(attempt)
             except _InvalidOutput as invalid:
                 if round_number == 2:
                     raise InvalidOutputError(str(invalid.error)) from invalid.error
@@ -177,19 +219,12 @@ class LlmClient:
             )
         raise AssertionError("unreachable")
 
-    async def _with_retries(
-        self,
-        purpose: Purpose,
-        model: str,
-        messages: Sequence[Message],
-        schema: type[Any] | None,
-        is_fallback: bool,
-        totals: _Totals,
-    ) -> Any:
-        """Retry transient errors: wait 1s, 2s, 4s... (plus jitter) between attempts."""
+    async def _with_retries[R](self, call: Callable[[], Awaitable[R]]) -> R:
+        """Retry transient errors: wait 1s, 2s, 4s... (plus jitter) between attempts.
+        `call` makes one attempt (and logs it)."""
         for attempt in range(self._max_retries + 1):
             try:
-                return await self._attempt(purpose, model, messages, schema, is_fallback, totals)
+                return await call()
             except TransientLlmError:
                 if attempt == self._max_retries:
                     raise
@@ -255,6 +290,35 @@ class LlmClient:
         )
         return value
 
+    async def _embed_attempt(
+        self, purpose: Purpose, model: str, texts: Sequence[str]
+    ) -> EmbeddingResponse:
+        """One embeddings call, logged. Payloads keep the texts' count, not the
+        vectors (6 KB of numbers each, useless for debugging)."""
+        ref = parse_model(model)
+        provider = self._providers[ref.provider]
+        request = {"model": model, "texts": len(texts), "chars": sum(map(len, texts))}
+        started = time.monotonic()
+        try:
+            response = await provider.embed(model=ref.name, texts=texts, timeout_s=self._timeout_s)
+        except LlmError as error:
+            await self._record(
+                provider, purpose, model, LlmCallStatus.ERROR, started, request, error=error
+            )
+            raise
+        if len(response.vectors) != len(texts):
+            mismatch = PermanentLlmError(f"{len(response.vectors)} vectors for {len(texts)} texts")
+            await self._record(
+                provider, purpose, model, LlmCallStatus.ERROR, started, request, error=mismatch
+            )
+            raise mismatch
+        cost = cost_usd(model, response.input_tokens, 0, 0)
+        await self._record(
+            provider, purpose, model, LlmCallStatus.OK, started, request,
+            response=response, cost=cost,
+        )  # fmt: skip
+        return response
+
     async def _record(
         self,
         provider: Provider,
@@ -264,18 +328,18 @@ class LlmClient:
         started: float,
         request: dict[str, Any],
         *,
-        response: ProviderResponse | None = None,
+        response: ProviderResponse | EmbeddingResponse | None = None,
         cost: Decimal = Decimal(0),
         error: LlmError | None = None,
     ) -> None:
         latency_ms = _ms_since(started)
+        input_tokens = response.input_tokens if response else 0
+        output_tokens = response.output_tokens if isinstance(response, ProviderResponse) else 0
+        text = response.text if isinstance(response, ProviderResponse) else None
         # Metadata only in the app log: never prompt or response text
         logger.info(
             "llm %s %s %s: %s in / %s out tokens, $%s, %d ms",
-            purpose, model, status,
-            response.input_tokens if response else 0,
-            response.output_tokens if response else 0,
-            cost, latency_ms,
+            purpose, model, status, input_tokens, output_tokens, cost, latency_ms,
         )  # fmt: skip
         await self._log.record(
             CallRecord(
@@ -283,13 +347,13 @@ class LlmClient:
                 model=model,
                 purpose=purpose.value,
                 status=status,
-                input_tokens=response.input_tokens if response else 0,
-                output_tokens=response.output_tokens if response else 0,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
                 latency_ms=latency_ms,
                 cost_usd=cost,
                 error=f"{type(error).__name__}: {error}" if error else None,
                 request=request,
-                response=response.text if response else None,
+                response=text,
             )
         )
 
@@ -301,7 +365,12 @@ def _ms_since(started: float) -> int:
 def build_providers(settings: Settings) -> dict[ProviderName, Provider]:
     """Only the providers the configured models use. The OpenAI key is needed
     only if a model is an OpenAI one (all-local setups need no key)."""
-    models = (settings.llm_small_model, settings.llm_strong_model, settings.llm_fallback_model)
+    models = (
+        settings.llm_small_model,
+        settings.llm_strong_model,
+        settings.llm_fallback_model,
+        settings.llm_embedding_model,
+    )
     needed = {parse_model(m).provider for m in models if m}
     providers: dict[ProviderName, Provider] = {}
     if "openai" in needed:
@@ -331,4 +400,5 @@ def build_llm_client(settings: Settings) -> LlmClient:
         max_retries=settings.llm_max_retries,
         timeout_s=settings.llm_timeout_s,
         max_output_tokens=settings.llm_max_output_tokens,
+        embedding_model=settings.llm_embedding_model,
     )

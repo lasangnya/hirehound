@@ -5,7 +5,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from api.llm.types import Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse
 
 
 class Provider(Protocol):
@@ -27,4 +27,10 @@ class Provider(Protocol):
 
         Raises TransientLlmError, PermanentLlmError, ConfigLlmError or RefusalError.
         """
+        ...
+
+    async def embed(
+        self, *, model: str, texts: Sequence[str], timeout_s: float
+    ) -> EmbeddingResponse:
+        """One embeddings request for all `texts`, no retries. Same errors as complete()."""
         ...

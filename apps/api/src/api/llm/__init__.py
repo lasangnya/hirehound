@@ -10,11 +10,12 @@ from api.llm.errors import (
     RefusalError,
     TransientLlmError,
 )
-from api.llm.types import LlmResult, Message, Purpose, Tier
+from api.llm.types import EmbedResult, LlmResult, Message, Purpose, Tier
 
 __all__ = [
     "BudgetExceededError",
     "ConfigLlmError",
+    "EmbedResult",
     "InvalidOutputError",
     "LlmClient",
     "LlmError",

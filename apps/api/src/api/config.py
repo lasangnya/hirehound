@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     llm_small_model: str = "gpt-6-luna"  # extraction, scoring
     llm_strong_model: str = "gpt-6.2-sol"  # letters, tailored CVs
     llm_fallback_model: str | None = "gpt-6.1-terra"  # when the main model keeps failing
+    # Fixed: the database column has this model's vector size (api/models.py,
+    # EMBEDDING_DIMENSIONS). Changing it means a migration and re-embedding.
+    llm_embedding_model: str = "text-embedding-3-small"
     llm_monthly_budget_usd: Decimal = Field(default=Decimal("5"), ge=0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_timeout_s: float = Field(default=60, gt=0)
