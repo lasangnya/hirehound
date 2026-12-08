@@ -1,10 +1,22 @@
+import json
 import os
+from pathlib import Path
 
 import psycopg
 import pytest
 from api.config import Settings
 
-from evals.matching import SYNTHETIC, precision_at_k, run_eval
+from evals.dataset import load_set
+from evals.matching import (
+    SYNTHETIC,
+    EvalError,
+    EvalReport,
+    RunScore,
+    compare_with_baseline,
+    job_summary,
+    precision_at_k,
+    run_eval,
+)
 from evals.replay import Mode
 
 
@@ -40,3 +52,43 @@ async def test_synthetic_set_replays_from_the_committed_cache() -> None:
     report = await run_eval(SYNTHETIC, Mode.REPLAY)
     assert [run.name for run in report.runs] == ["search", "reranked"]
     assert all(len(run.ranked) == 10 for run in report.runs)
+
+
+def _report(search: float, reranked: float) -> EvalReport:
+    report = EvalReport(load_set(SYNTHETIC))
+    report.runs = [RunScore("search", search, []), RunScore("reranked", reranked, [])]
+    return report
+
+
+def _baseline(tmp_path: Path, scores: dict[str, float]) -> Path:
+    path = tmp_path / "baseline.json"
+    path.write_text(json.dumps({"synthetic": scores}))
+    return path
+
+
+def test_check_passes_at_or_above_the_baseline(tmp_path: Path) -> None:
+    path = _baseline(tmp_path, {"search_precision_at_10": 0.9, "reranked_precision_at_10": 0.9})
+    # 0.1 * 9 is 0.9000000000000001 or 0.8999999999999999 in floating point: still equal
+    results = compare_with_baseline(_report(0.1 * 9, 1.0), path)
+    assert all(item.passed for item in results)
+
+
+def test_check_fails_below_the_baseline(tmp_path: Path) -> None:
+    path = _baseline(tmp_path, {"search_precision_at_10": 0.9, "reranked_precision_at_10": 1.0})
+    results = {item.metric: item.passed for item in compare_with_baseline(_report(0.9, 0.9), path)}
+    assert results == {"search_precision_at_10": True, "reranked_precision_at_10": False}
+
+
+def test_check_needs_a_baseline_for_the_set(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    path.write_text(json.dumps({"other": {}}))
+    with pytest.raises(EvalError, match="no baseline for set 'synthetic'"):
+        compare_with_baseline(_report(1.0, 1.0), path)
+
+
+def test_job_summary_marks_failures(tmp_path: Path) -> None:
+    path = _baseline(tmp_path, {"search_precision_at_10": 0.9})
+    report = _report(0.8, 1.0)
+    summary = job_summary(report, compare_with_baseline(report, path))
+    assert "| search_precision_at_10 | 0.80 | 0.90 | ❌ |" in summary
+    assert "| reranked_precision_at_10 | 1.00 | – | ✅ |" in summary

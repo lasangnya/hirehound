@@ -4,6 +4,7 @@
     uv run python -m evals.matching --record              call the real models, update the cache
     uv run python -m evals.matching ../../data/evals/real --record
     uv run python -m evals.matching --write-baseline      save the scores to baseline.json
+    uv run python -m evals.matching --check               exit 1 below the baseline (CI)
 
 Runs the app's own code on a fresh database (`<db>_eval`): the set's ads go in
 through upsert_job and index_job, then search_jobs ranks them for the set's CV
@@ -18,6 +19,7 @@ each other (and the baseline), not across sets.
 import argparse
 import asyncio
 import json
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -250,9 +252,66 @@ def write_baseline(report: EvalReport, path: Path = BASELINE) -> None:
     path.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n")
 
 
-async def main(folder: Path, mode: Mode, save_baseline: bool) -> int:
+@dataclass(frozen=True)
+class Comparison:
+    metric: str
+    score: float
+    baseline: float | None  # None: no baseline for this metric yet
+
+    @property
+    def passed(self) -> bool:
+        # Replay is deterministic, so no tolerance: any drop is a real change.
+        # round(): 0.1 * 9 isn't exactly 0.9 in floating point.
+        return self.baseline is None or round(self.score, 4) >= self.baseline
+
+
+def compare_with_baseline(report: EvalReport, path: Path = BASELINE) -> list[Comparison]:
+    """One comparison per run. A set with no baseline at all is an error (a
+    typo in the set name would otherwise pass every check)."""
+    baselines = json.loads(path.read_text()) if path.exists() else {}
+    name = report.eval_set.info.name
+    if name not in baselines:
+        raise EvalError(f"no baseline for set {name!r} in {path}: run with --write-baseline")
+    return [
+        Comparison(metric, run.precision, baselines[name].get(metric))
+        for run in report.runs
+        for metric in [f"{run.name}_precision_at_{K}"]
+    ]
+
+
+def print_comparison(comparisons: list[Comparison]) -> None:
+    print("\nAgainst the baseline:")
+    for item in comparisons:
+        baseline = "none" if item.baseline is None else f"{item.baseline:.2f}"
+        if not item.passed:
+            verdict = "FAIL: below the baseline"
+        elif item.baseline is not None and round(item.score, 4) > item.baseline:
+            verdict = "better: raise the baseline (--write-baseline) to keep the gain"
+        else:
+            verdict = "ok"
+        print(f"  {item.metric:28} {item.score:.2f} (baseline {baseline})  {verdict}")
+
+
+def job_summary(report: EvalReport, comparisons: list[Comparison]) -> str:
+    """Markdown for the GitHub Actions run page ($GITHUB_STEP_SUMMARY)."""
+    lines = [
+        f"### Matching eval: {report.eval_set.info.name} set",
+        "",
+        "| Metric | Score | Baseline | |",
+        "|---|---|---|---|",
+    ]
+    for item in comparisons:
+        baseline = "–" if item.baseline is None else f"{item.baseline:.2f}"
+        lines.append(
+            f"| {item.metric} | {item.score:.2f} | {baseline} | {'✅' if item.passed else '❌'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def main(folder: Path, mode: Mode, save_baseline: bool, check: bool) -> int:
     try:
-        report = await run_eval(folder, mode)
+        report = asyncio.run(run_eval(folder, mode))
+        comparisons = compare_with_baseline(report) if check else []
     except (EvalError, LlmError) as error:
         print(f"eval failed: {type(error).__name__}: {error}")
         return 1
@@ -260,6 +319,13 @@ async def main(folder: Path, mode: Mode, save_baseline: bool) -> int:
     if save_baseline:
         write_baseline(report)
         print(f"\nSaved to {BASELINE}")
+    if check:
+        print_comparison(comparisons)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a") as file:
+                file.write(job_summary(report, comparisons))
+        if not all(item.passed for item in comparisons):
+            return 1
     return 0
 
 
@@ -268,6 +334,9 @@ if __name__ == "__main__":
     parser.add_argument("folder", nargs="?", type=Path, default=SYNTHETIC)
     parser.add_argument("--record", action="store_true", help="call the real models")
     parser.add_argument("--write-baseline", action="store_true", help="save to baseline.json")
+    parser.add_argument("--check", action="store_true", help="exit 1 if below baseline.json")
     options = parser.parse_args()
+    if options.check and options.write_baseline:
+        parser.error("--check and --write-baseline together would always pass")
     mode = Mode.RECORD if options.record else Mode.REPLAY
-    sys.exit(asyncio.run(main(options.folder, mode, options.write_baseline)))
+    sys.exit(main(options.folder, mode, options.write_baseline, options.check))
