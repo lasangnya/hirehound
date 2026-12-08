@@ -69,3 +69,17 @@ jobs:
 
       - name: Tests (pytest)
         run: uv run pytest
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same image docker-compose.yml and Cloud Run use; fails the PR if the
+      # Dockerfile breaks. Then a smoke test: the app imports inside the image.
+      - name: Build and smoke-test the API image
+        run: |
+          docker build -t hirehound-api apps/api
+          docker run --rm hirehound-api python -c "import api.main, api.sources.worker"

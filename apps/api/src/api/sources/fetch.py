@@ -107,20 +107,26 @@ async def _stored_change_date(session: AsyncSession, refnr: str) -> str | None:
     )
 
 
-async def main() -> int:
-    query = SearchQuery.from_settings(get_settings())
+async def run_once(settings: Settings) -> IngestRun:
+    """One fetch with the configured search, logged. Used by main() and the worker."""
+    query = SearchQuery.from_settings(settings)
     async with BundesagenturClient() as client, get_sessionmaker()() as session:
         run = await fetch_bundesagentur(session, client, query)
-    print(
-        f"bundesagentur {run.status}: {run.fetched} fetched, {run.new} new, "
-        f"{run.updated} updated, {run.unchanged} unchanged, {run.skipped} skipped "
-        f"(not English), {run.failed} failed"
-    )
+    logger.info(
+        "bundesagentur %s: %d fetched, %d new, %d updated, %d unchanged, "
+        "%d skipped (not English), %d failed",
+        run.status, run.fetched, run.new, run.updated, run.unchanged, run.skipped, run.failed,
+    )  # fmt: skip
     if run.error:
-        print(f"error: {run.error}", file=sys.stderr)
+        logger.error("bundesagentur run failed: %s", run.error)
+    return run
+
+
+async def main() -> int:
+    run = await run_once(get_settings())
     return 0 if run.status is RunStatus.OK else 1
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     sys.exit(asyncio.run(main()))
