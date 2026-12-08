@@ -66,13 +66,32 @@ class Settings(BaseSettings):
     jobs_timezone: str = "Europe/Berlin"
     jobs_fetch_on_start: bool = True  # also fetch right away when the worker starts
 
+    # --- Hard filters before any LLM call (see api/matching/filters.py)
+    match_locations: list[str] = []  # env: JSON list, e.g. ["Berlin", "München"]; empty: anywhere
+    match_remote_ok: bool = True  # remote jobs pass the location filter
+    match_years_tolerance: int = Field(default=2, ge=0, le=10)  # stretch roles stay in
+    # Your German level (CEFR, e.g. "B1") if the CV doesn't say; overrides the CV
+    match_german_level: str | None = None
+
     @field_validator(
-        "openai_api_key", "openai_base_url", "llm_fallback_model", "jobs_location", mode="before"
+        "openai_api_key",
+        "openai_base_url",
+        "llm_fallback_model",
+        "jobs_location",
+        "match_german_level",
+        mode="before",
     )
     @classmethod
     def empty_means_unset(cls, value: object) -> object:
         """`HIREHOUND_OPENAI_API_KEY=` (empty, as in .env.example) means "not set"."""
         return None if value == "" else value
+
+    @field_validator("match_german_level")
+    @classmethod
+    def cefr_level(cls, value: str | None) -> str | None:
+        if value is not None and value.upper() not in ("A1", "A2", "B1", "B2", "C1", "C2"):
+            raise ValueError(f"German level {value!r} isn't a CEFR level (A1 to C2)")
+        return value.upper() if value else None
 
     @field_validator("jobs_timezone")
     @classmethod

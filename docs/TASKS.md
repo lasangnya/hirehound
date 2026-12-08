@@ -19,7 +19,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Chunk job ads by section, embed, add vector and full-text indexes (learn: embeddings, pgvector)
 - [x] Hybrid search + rank fusion + reranker
 - [x] Fit verdict: score, matched and missing skills, each with a quote from the ad
-- [ ] Hard filters: German required, years, location
+- [x] Hard filters: German required, years, location
 - [ ] Matches endpoint with SSE streaming
 - [ ] Milestone: top 10 jobs with reasons and quotes
 

@@ -11,9 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.cv.schema import ParsedCv
 from api.llm import LlmClient, TransientLlmError
 from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.matching.filters import FilterPrefs
 from api.matching.indexing import index_pending
 from api.matching.queries import Query, QueryKind
-from api.matching.search import _keyword_hits, search_jobs
+from api.matching.search import Filters, _keyword_hits, search_jobs
 from api.models import ChunkSection
 from tests.test_cv_parser import parsed_reply
 from tests.test_llm_client import MemoryCallLog
@@ -146,3 +147,30 @@ async def test_no_jobs_no_matches(session: AsyncSession) -> None:
     result = await search_jobs(session, client(SearchProvider()), CV)
 
     assert result.matches == []
+
+
+async def test_hard_filters_hide_jobs_before_the_reranker(session: AsyncSession) -> None:
+    await add_job(
+        session,
+        "DE",
+        "Dein Profil\n- Kotlin und Jetpack Compose\n- Fließende Deutschkenntnisse (C1)",
+        title="Kotlin Entwickler",
+        language="de",
+    )
+    provider = await indexed_jobs(session)
+    scores = [{"job": n, "score": 50} for n in range(1, 4)]
+    provider.replies = [json.dumps({"scores": scores})]
+
+    result = await search_jobs(
+        session,
+        client(provider),
+        CV,
+        filters=Filters(FilterPrefs()),  # CV: German B1
+    )
+
+    [hidden] = result.filtered
+    assert hidden.title == "Kotlin Entwickler"
+    assert hidden.reasons[0].detail == "requires German C1, you have B1"
+    assert "Kotlin Entwickler" not in [m.title for m in result.matches]
+    # The reranker never saw it: 3 jobs numbered, no 4th
+    assert '<job n="4">' not in provider.prompts[0][1].content

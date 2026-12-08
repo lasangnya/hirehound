@@ -27,7 +27,14 @@ from api.config import get_settings
 from api.cv.schema import ParsedCv
 from api.db import get_sessionmaker
 from api.llm import LlmClient, LlmError, Message, Purpose, build_llm_client
-from api.matching.search import JobMatch, search_jobs
+from api.matching.search import (
+    FilteredJob,
+    Filters,
+    JobMatch,
+    filters_from_settings,
+    print_filtered,
+    search_jobs,
+)
 from api.models import Job, Match, Profile
 from api.quotes import QuoteSource
 
@@ -102,6 +109,7 @@ class MatchWithVerdict:
 class MatchReport:
     results: list[MatchWithVerdict] = field(default_factory=list)
     cost_usd: Decimal = Decimal(0)
+    filtered: list[FilteredJob] = field(default_factory=list)  # hidden by hard filters
 
 
 async def fit_verdict(llm: LlmClient, cv: ParsedCv, cv_text: str, job: Job) -> VerdictOutcome:
@@ -191,13 +199,16 @@ async def match_jobs(
     *,
     top: int = 10,
     use_reranker: bool = True,
+    filters: Filters | None = None,
 ) -> MatchReport:
     """Search, then a verdict for each of the top jobs (cached ones reused)."""
     if profile.parsed is None:
         raise ValueError("this profile has no parsed CV")
     cv = ParsedCv.model_validate(profile.parsed)
-    found = await search_jobs(session, llm, cv, limit=top, use_reranker=use_reranker)
-    report = MatchReport(cost_usd=found.cost_usd)
+    found = await search_jobs(
+        session, llm, cv, limit=top, use_reranker=use_reranker, filters=filters
+    )
+    report = MatchReport(cost_usd=found.cost_usd, filtered=found.filtered)
     if not found.matches:
         return report
 
@@ -285,7 +296,12 @@ async def main(top: int, use_reranker: bool) -> int:
             print("No active profile: import your CV first (python -m api.cv.import_cv).")
             return 1
         report = await match_jobs(
-            session, build_llm_client(settings), profile, top=top, use_reranker=use_reranker
+            session,
+            build_llm_client(settings),
+            profile,
+            top=top,
+            use_reranker=use_reranker,
+            filters=filters_from_settings(settings),
         )
     for rank, item in enumerate(report.results, start=1):
         m = item.match
@@ -302,7 +318,8 @@ async def main(top: int, use_reranker: bool) -> int:
             print(f"   - [{gap.importance}] {gap.requirement}\n       ad: {gap.ad_quote!r}")
         if item.verdict.dropped:
             print(f"   ({len(item.verdict.dropped)} item(s) dropped: quote not found)")
-    print(f"\n{len(report.results)} jobs, cost ${report.cost_usd}")
+    print_filtered(report.filtered)
+    print(f"\n{len(report.results)} jobs, {len(report.filtered)} hidden, cost ${report.cost_usd}")
     return 0
 
 

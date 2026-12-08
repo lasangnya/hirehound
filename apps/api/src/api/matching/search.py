@@ -22,10 +22,17 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.config import get_settings
+from api.config import Settings, get_settings
 from api.cv.schema import ParsedCv
 from api.db import get_sessionmaker
 from api.llm import LlmClient, LlmError, Purpose, build_llm_client
+from api.matching.filters import (
+    FilterPrefs,
+    JobText,
+    Reason,
+    candidate_facts,
+    check_job,
+)
 from api.matching.fusion import Hit, fuse
 from api.matching.queries import Query, build_queries
 from api.matching.rerank import Candidate, rerank
@@ -67,11 +74,30 @@ class JobMatch:
     evidence: list[Evidence] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class FilteredJob:
+    """A job the hard filters hid, and why (shown, so a wrong filter is visible)."""
+
+    job_id: uuid.UUID
+    title: str
+    company: str
+    reasons: list[Reason]
+
+
 @dataclass
 class SearchResult:
     matches: list[JobMatch]
     cost_usd: Decimal = Decimal(0)
     reranked: bool = False
+    filtered: list[FilteredJob] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Filters:
+    """Hard filter settings for a search; see filters.py."""
+
+    prefs: FilterPrefs
+    german_level: str | None = None  # overrides the CV's German level
 
 
 async def search_jobs(
@@ -82,7 +108,9 @@ async def search_jobs(
     limit: int = 10,
     candidates: int = CANDIDATES,
     use_reranker: bool = True,
+    filters: Filters | None = None,
 ) -> SearchResult:
+    """Search, then hard filters (no LLM), then the reranker on what's left."""
     queries = build_queries(cv)
     if not queries:
         return SearchResult(matches=[])
@@ -94,7 +122,10 @@ async def search_jobs(
         for query, vector in zip(queries, embedded.vectors, strict=True)
     ]
     ranked_lists += [await _keyword_hits(session, q) for q in queries if q.keywords]
-    fused = fuse(ranked_lists)[:candidates]
+    fused = fuse(ranked_lists)
+    if filters is not None:
+        fused, result.filtered = await _apply_filters(session, cv, fused, filters)
+    fused = fused[:candidates]
     if not fused:
         return result
 
@@ -164,6 +195,49 @@ async def _keyword_hits(session: AsyncSession, query: Query) -> list[Hit]:
     return [Hit(job_id, chunk_id, query.text, "keyword") for job_id, chunk_id in rows]
 
 
+async def _apply_filters(
+    session: AsyncSession,
+    cv: ParsedCv,
+    fused: list[tuple[uuid.UUID, float, list[Hit]]],
+    filters: Filters,
+) -> tuple[list[tuple[uuid.UUID, float, list[Hit]]], list[FilteredJob]]:
+    """Keep the jobs that pass, in order; the rest with their reasons."""
+    job_ids = [job_id for job_id, _, _ in fused]
+    jobs = {job.id: job for job in await session.scalars(select(Job).where(Job.id.in_(job_ids)))}
+    sections: dict[uuid.UUID, list[tuple[ChunkSection, str]]] = defaultdict(list)
+    rows = await session.execute(
+        select(JobChunk.job_id, JobChunk.section, JobChunk.content)
+        .where(JobChunk.job_id.in_(job_ids))
+        .order_by(JobChunk.job_id, JobChunk.position)
+    )
+    for job_id, section, content in rows:
+        sections[job_id].append((section, content))
+
+    candidate = candidate_facts(cv, filters.german_level)
+    kept, hidden = [], []
+    for item in fused:
+        job = jobs[item[0]]
+        reasons = check_job(
+            JobText(job.title, job.location, job.remote, sections[job.id]), candidate, filters.prefs
+        )
+        if reasons:
+            hidden.append(FilteredJob(job.id, job.title, job.company, reasons))
+        else:
+            kept.append(item)
+    return kept, hidden
+
+
+def filters_from_settings(settings: Settings) -> Filters:
+    return Filters(
+        prefs=FilterPrefs(
+            locations=tuple(settings.match_locations),
+            remote_ok=settings.match_remote_ok,
+            years_tolerance=settings.match_years_tolerance,
+        ),
+        german_level=settings.match_german_level,
+    )
+
+
 async def _load_matches(
     session: AsyncSession, fused: list[tuple[uuid.UUID, float, list[Hit]]]
 ) -> list[JobMatch]:
@@ -214,6 +288,16 @@ async def _candidates(session: AsyncSession, matches: list[JobMatch]) -> list[Ca
     return [Candidate(m.job_id, m.title, m.company, sections[m.job_id]) for m in matches]
 
 
+def print_filtered(filtered: list[FilteredJob]) -> None:
+    if filtered:
+        print(f"\nHidden by hard filters ({len(filtered)}):")
+    for job in filtered:
+        print(f"  - {job.title} · {job.company}")
+        for reason in job.reasons:
+            quote = f"  ← {reason.quote[:90]!r}" if reason.quote else ""
+            print(f"      {reason.rule}: {reason.detail}{quote}")
+
+
 async def main(limit: int, use_reranker: bool) -> int:
     settings = get_settings()
     async with get_sessionmaker()() as session:
@@ -222,7 +306,12 @@ async def main(limit: int, use_reranker: bool) -> int:
             print("No active profile: import your CV first (python -m api.cv.import_cv).")
             return 1
         result = await search_jobs(
-            session, build_llm_client(settings), cv, limit=limit, use_reranker=use_reranker
+            session,
+            build_llm_client(settings),
+            cv,
+            limit=limit,
+            use_reranker=use_reranker,
+            filters=filters_from_settings(settings),
         )
     for rank, match in enumerate(result.matches, start=1):
         score = f"{match.rerank_score:3d}" if match.rerank_score is not None else "  -"
@@ -231,7 +320,11 @@ async def main(limit: int, use_reranker: bool) -> int:
         for item in match.evidence:
             snippet = " ".join(item.content.split())[:90]
             print(f"      {item.method:7} {item.section.value:16} ← {item.query[:40]!r}: {snippet}")
-    print(f"\n{len(result.matches)} jobs, reranked={result.reranked}, cost ${result.cost_usd}")
+    print_filtered(result.filtered)
+    print(
+        f"\n{len(result.matches)} jobs, {len(result.filtered)} hidden, "
+        f"reranked={result.reranked}, cost ${result.cost_usd}"
+    )
     return 0
 
 
