@@ -3,7 +3,9 @@
 import json
 from typing import Any
 
+import pytest
 from openai.lib._pydantic import to_strict_json_schema
+from pydantic import ValidationError
 
 from api.cv.parser import keep_verified, parse_cv
 from api.cv.schema import ParsedCv
@@ -112,3 +114,13 @@ def test_schema_works_in_openai_strict_mode() -> None:
     assert skill["required"] == ["name", "category", "years", "evidence"]
     assert skill["properties"]["years"]["anyOf"][1] == {"type": "null"}
     assert "never estimate" in skill["properties"]["years"]["description"].lower()
+
+
+def test_dates_need_a_real_year() -> None:
+    reply = parsed_reply()
+    reply["education"][0]["end"] = "0107"  # a model's reading of "01/2027"
+    with pytest.raises(ValidationError, match="end"):
+        ParsedCv.model_validate(reply)
+
+    reply["education"][0]["end"] = "2027-01"
+    assert ParsedCv.model_validate(reply).education[0].end == "2027-01"

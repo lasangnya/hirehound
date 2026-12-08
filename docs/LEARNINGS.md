@@ -142,3 +142,13 @@ One short entry per task: what I learned, what I decided and why.
 - **Auth:** single-user bearer token (`HIREHOUND_API_TOKEN`) on every endpoint except `/health`, because they read the CV and spend money. No token configured → 503 instead of running open. `secrets.compare_digest` takes the same time however much of the token matches, so timing can't reveal it.
 - **Testing the endpoint:** `httpx2.ASGITransport` calls the app in-process on the *same* event loop as the async test DB session (`TestClient` runs its own loop). Two traps: pytest collects any function named `test_*` (a helper `test_settings` became a "test"), and FastAPI reads a dependency override's signature (`**values` turned into query parameters → 422); overrides should take no parameters.
 - **Seen for real (synthetic CV, temporary profile, deleted afterwards):** job list after 3.2 s, verdicts at 7.9, 11.1, 17.0 and 17.4 s, done at 17.4 s, $0.004; the same request with cached verdicts took 3.3 s (search + reranker only).
+
+## Phase 2 milestone: first run with the real CV (2026-12-08)
+
+- **Reasoning models count their thinking as output.** `gpt-6-luna` spent part of its budget on hidden reasoning (17 of 30 tokens in a tiny test), so parsing a 2-page CV needed about 5,000 output tokens and hit the 4,096 limit. Default raised to 16,384 (a ceiling, not a target).
+- **Failed calls cost money too.** A cut-off answer had been logged as 0 tokens / $0 although it was billed (19.5 s, 4,096 tokens), so the budget check undercounted. `OutputTruncatedError` now carries the usage and the client logs its cost.
+- **Validate formats strictly.** The model turned "01/2027" into `0107`, which `\d{4}` accepted; years must now be 19xx/20xx, so a bad date triggers the repair call instead of being saved.
+- **The quote check needs quotable text in the right shape.** Degree and university sit on separate CV lines, so the model's joined quote wasn't found and a requirement the CV *does* meet was dropped in 5 of 10 verdicts. The prompt now offers them as separate quotes.
+- **Reposts:** employers post one ad per city (3× PwC, 4× ERNI); one result per company and title (city and gender tag like "(m/w/d)" ignored), with the other locations listed, so they don't take several slots and several paid verdicts.
+- **Output language:** summaries and requirement names are always English; quotes stay in the ad's language.
+- **Run:** 42 jobs (7-day fetch, $0.0009 to index), 11 hidden by the German filter (the CV lists no German), top 10 with verdicts, $0.017 including the CV parse. No strong fit for this CV among them (best 58/100); the search term finds DevOps and data roles too. Open for the real run: German level, more search terms, and sorting the final list by fit score.

@@ -13,6 +13,7 @@
 import argparse
 import asyncio
 import logging
+import re
 import sys
 import uuid
 from collections import defaultdict
@@ -72,6 +73,8 @@ class JobMatch:
     fusion_score: float
     rerank_score: int | None = None  # None: not reranked
     evidence: list[Evidence] = field(default_factory=list)
+    # The same ad posted for other cities (collapsed into this one result)
+    other_locations: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -125,11 +128,14 @@ async def search_jobs(
     fused = fuse(ranked_lists)
     if filters is not None:
         fused, result.filtered = await _apply_filters(session, cv, fused, filters)
+    fused, reposts = await _collapse_reposts(session, fused)
     fused = fused[:candidates]
     if not fused:
         return result
 
     matches = await _load_matches(session, fused)
+    for match in matches:
+        match.other_locations = reposts.get(match.job_id, [])
     if use_reranker:
         try:
             scores, reranked = await rerank(llm, cv, await _candidates(session, matches))
@@ -225,6 +231,52 @@ async def _apply_filters(
         else:
             kept.append(item)
     return kept, hidden
+
+
+async def _collapse_reposts(
+    session: AsyncSession, fused: list[tuple[uuid.UUID, float, list[Hit]]]
+) -> tuple[list[tuple[uuid.UUID, float, list[Hit]]], dict[uuid.UUID, list[str]]]:
+    """One result per (company, title): employers post the same ad for several
+    cities, which would take several slots and cost several verdicts. The best
+    ranked copy stays; the others' locations are listed with it."""
+    rows = await session.execute(
+        select(Job.id, Job.company, Job.title, Job.location).where(
+            Job.id.in_([job_id for job_id, _, _ in fused])
+        )
+    )
+    info = {job_id: (company, title, location) for job_id, company, title, location in rows}
+    kept: list[tuple[uuid.UUID, float, list[Hit]]] = []
+    first_of: dict[tuple[str, str], uuid.UUID] = {}
+    others: dict[uuid.UUID, list[str]] = defaultdict(list)
+    for item in fused:
+        company, title, location = info[item[0]]
+        key = (_simplify(company), _simplify(_GENDER_TAG.sub("", _without_city(title, location))))
+        if key in first_of:
+            others[first_of[key]].append(location)
+        else:
+            first_of[key] = item[0]
+            kept.append(item)
+    return kept, dict(others)
+
+
+# "(m/w/d)", "(w/m/d)", "(f/m/d)", "(m/f/d/x)", "(a)", "(*GN)", "- all genders": the
+# same job is tagged differently, so tags don't count when comparing titles
+_GENDER_TAG = re.compile(
+    r"\((?:[mwfdxa*](?:\s*/\s*[mwfdxa*])*|\*?gn|all genders?)\)|[-–]?\s*all genders?",
+    re.IGNORECASE,
+)
+
+
+def _simplify(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", text.casefold()).split())
+
+
+def _without_city(title: str, location: str) -> str:
+    """Titles sometimes name the city ("... - Basel - Hybrid"): drop it."""
+    for city in re.split(r"[;,]", location):
+        if city.strip():
+            title = re.sub(re.escape(city.strip()), "", title, flags=re.IGNORECASE)
+    return title
 
 
 def filters_from_settings(settings: Settings) -> Filters:

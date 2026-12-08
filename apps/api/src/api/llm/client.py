@@ -30,6 +30,7 @@ from api.llm.errors import (
     ConfigLlmError,
     InvalidOutputError,
     LlmError,
+    OutputTruncatedError,
     PermanentLlmError,
     TransientLlmError,
 )
@@ -260,6 +261,16 @@ class LlmClient:
                 max_output_tokens=self._max_output_tokens,
                 timeout_s=self._timeout_s,
             )
+        except OutputTruncatedError as error:
+            # A cut-off answer is paid for: log its tokens and cost, count it in totals
+            cut = error.response
+            cost = cost_usd(model, cut.input_tokens, cut.cached_input_tokens, cut.output_tokens)
+            totals.add(cut, cost, _ms_since(started))
+            await self._record(
+                provider, purpose, model, LlmCallStatus.ERROR, started, request,
+                response=cut, cost=cost, error=error,
+            )  # fmt: skip
+            raise
         except LlmError as error:
             await self._record(
                 provider, purpose, model, LlmCallStatus.ERROR, started, request, error=error

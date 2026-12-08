@@ -31,3 +31,15 @@ def test_duplicate_skills_once_and_highlights_capped() -> None:
 def test_empty_cv_gives_no_queries() -> None:
     empty = ParsedCv.model_validate(parsed_reply(headline=None, skills=[], experience=[]))
     assert build_queries(empty) == []
+
+
+def test_spoken_languages_listed_as_skills_are_not_queries() -> None:
+    reply = parsed_reply()
+    reply["skills"].append(
+        {"name": "English", "category": "soft", "years": None, "evidence": "English (fluent)"}
+    )
+    reply["languages"].append({"name": "English", "level": "fluent"})
+
+    queries = build_queries(ParsedCv.model_validate(reply))
+
+    assert all("English" not in q.text for q in queries)

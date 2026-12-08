@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from api.llm.errors import (
     ConfigLlmError,
     LlmError,
+    OutputTruncatedError,
     PermanentLlmError,
     RefusalError,
     TransientLlmError,
@@ -73,21 +74,26 @@ class OpenAIProvider:
             raise self._translate(error) from error
 
         choice = completion.choices[0]
-        if choice.message.refusal:
-            raise RefusalError(choice.message.refusal)
-        if choice.finish_reason == "length":
-            raise PermanentLlmError(f"output cut off at max_output_tokens={max_output_tokens}")
-        if choice.finish_reason == "content_filter":
-            raise RefusalError("blocked by the content filter")
-
         usage = completion.usage
         details = usage.prompt_tokens_details if usage else None
-        return ProviderResponse(
+        response = ProviderResponse(
             text=choice.message.content or "",
             input_tokens=usage.prompt_tokens if usage else 0,
             cached_input_tokens=(details.cached_tokens or 0) if details else 0,
             output_tokens=usage.completion_tokens if usage else 0,
         )
+        if choice.message.refusal:
+            raise RefusalError(choice.message.refusal)
+        if choice.finish_reason == "length":
+            # Paid for: the response goes with the error so its cost is logged
+            raise OutputTruncatedError(
+                f"output cut off at max_output_tokens={max_output_tokens} "
+                f"({response.output_tokens} tokens, reasoning included)",
+                response,
+            )
+        if choice.finish_reason == "content_filter":
+            raise RefusalError("blocked by the content filter")
+        return response
 
     def _translate(self, error: openai.OpenAIError) -> LlmError:
         return translate_error(error)

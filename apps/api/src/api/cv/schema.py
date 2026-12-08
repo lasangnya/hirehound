@@ -9,8 +9,10 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-# "2021" or "2021-03"; the CV often gives only the year
-YEAR_MONTH = r"^\d{4}(-(0[1-9]|1[0-2]))?$"
+# "2021" or "2021-03"; the CV often gives only the year. The year must be 19xx or
+# 20xx: a model once turned "01/2027" into "0107", which plain \d{4} accepted.
+YEAR_MONTH = r"^(19|20)\d{2}(-(0[1-9]|1[0-2]))?$"
+DATE_HELP = 'YYYY or YYYY-MM; "MM/YYYY" in the CV becomes "YYYY-MM" (01/2027 -> 2027-01)'
 
 
 class SkillCategory(StrEnum):
@@ -41,8 +43,8 @@ class Experience(BaseModel):
     title: str
     company: str
     location: str | None
-    start: str | None = Field(pattern=YEAR_MONTH, description="YYYY or YYYY-MM, null if not given")
-    end: str | None = Field(pattern=YEAR_MONTH, description="YYYY or YYYY-MM; null if current")
+    start: str | None = Field(pattern=YEAR_MONTH, description=f"{DATE_HELP}; null if not given")
+    end: str | None = Field(pattern=YEAR_MONTH, description=f"{DATE_HELP}; null if current")
     is_current: bool
     highlights: list[str] = Field(
         description="The role's bullet points or sentences, copied exactly from the CV. "
@@ -54,8 +56,10 @@ class Education(BaseModel):
     institution: str
     degree: str | None = Field(description="e.g. 'BSc', 'MSc'")
     field: str | None = Field(description="e.g. 'Computer Science'")
-    start: str | None = Field(pattern=YEAR_MONTH)
-    end: str | None = Field(pattern=YEAR_MONTH)
+    start: str | None = Field(pattern=YEAR_MONTH, description=DATE_HELP)
+    end: str | None = Field(
+        pattern=YEAR_MONTH, description=f"{DATE_HELP}; the expected date if not finished yet"
+    )
 
 
 class SpokenLanguage(BaseModel):

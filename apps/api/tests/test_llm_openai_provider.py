@@ -7,7 +7,13 @@ import httpx2
 import pytest
 from pydantic import BaseModel
 
-from api.llm import ConfigLlmError, PermanentLlmError, RefusalError, TransientLlmError
+from api.llm import (
+    ConfigLlmError,
+    OutputTruncatedError,
+    PermanentLlmError,
+    RefusalError,
+    TransientLlmError,
+)
 from api.llm.errors import LlmError
 from api.llm.providers.openai import OpenAIProvider
 from api.llm.types import Message
@@ -144,3 +150,12 @@ async def test_embed_keeps_the_order_of_the_texts() -> None:
     assert response.input_tokens == 7
     sent = json.loads(seen[0].content)
     assert (seen[0].url.path, sent["input"]) == ("/v1/embeddings", ["a", "b"])
+
+
+async def test_cut_off_output_keeps_its_usage_for_the_cost_log() -> None:
+    with pytest.raises(OutputTruncatedError) as raised:
+        await call(provider_returning(200, completion('{"skills": ["Py', finish_reason="length")))
+
+    cut = raised.value.response
+    assert (cut.input_tokens, cut.output_tokens) == (120, 30)
+    assert "reasoning included" in str(raised.value)

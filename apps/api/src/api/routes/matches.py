@@ -101,6 +101,7 @@ class JobOut(BaseModel):
     search_score: float
     rerank_score: int | None
     evidence: list[EvidenceOut]
+    other_locations: list[str]  # the same ad posted for other cities
     verdict: VerdictOut | None  # cached; otherwise it arrives as a `verdict` event
 
     @classmethod
@@ -116,6 +117,7 @@ class JobOut(BaseModel):
             search_score=match.fusion_score,
             rerank_score=match.rerank_score,
             evidence=[EvidenceOut(**vars(e)) for e in match.evidence],
+            other_locations=match.other_locations,
             verdict=verdict,
         )
 

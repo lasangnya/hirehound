@@ -84,7 +84,8 @@ def test_cv_prompt_quotes_only_verified_lines_and_no_contact_details() -> None:
     assert '"Mentored three junior engineers and introduced code review guidelines."' in text
     assert "alex@example.com" not in text and "+49" not in text
     # Education and languages are quotable when the CV has them written that way
-    assert '"BSc Computer Science, University of Example"' in text
+    # Separately quotable, as many CVs put them on different lines
+    assert '"BSc Computer Science" · "University of Example"' in text
     assert '"German (B1)"' in text
 
 
@@ -216,3 +217,21 @@ async def test_a_failed_verdict_leaves_the_others(session: AsyncSession) -> None
     by_title = {r.match.title: r.verdict for r in report.results}
     assert by_title["Kotlin Backend Dev"] is None
     assert by_title["Android Engineer"] is not None
+
+
+def test_degree_and_institution_on_separate_lines_are_both_quotable() -> None:
+    cv_text = "Education\nB.Sc. Electrical Engineering 2015 – 2018\nExample Institute of Technology"
+    reply = parsed_reply()
+    reply["education"] = [
+        {
+            "institution": "Example Institute of Technology",
+            "degree": "B.Sc.",
+            "field": "Electrical Engineering",
+            "start": "2015",
+            "end": "2018",
+        }
+    ]
+
+    text = cv_for_prompt(ParsedCv.model_validate(reply), cv_text)
+
+    assert '- "B.Sc. Electrical Engineering" · "Example Institute of Technology"' in text
