@@ -21,7 +21,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Fit verdict: score, matched and missing skills, each with a quote from the ad
 - [x] Hard filters: German required, years, location
 - [x] Matches endpoint with SSE streaming
-- [ ] Milestone: top 10 jobs with reasons and quotes
+- [x] Milestone: top 10 jobs with reasons and quotes (test run with the current CV; real run after the CV update)
 
 ## Phase 3: Web app and clip extension
 - [ ] apps/web with Next.js, Tailwind, shadcn/ui; job feed sorted by fit (learn: App Router)

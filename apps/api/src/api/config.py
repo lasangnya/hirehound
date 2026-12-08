@@ -54,7 +54,9 @@ class Settings(BaseSettings):
     llm_monthly_budget_usd: Decimal = Field(default=Decimal("5"), ge=0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_timeout_s: float = Field(default=60, gt=0)
-    llm_max_output_tokens: int = Field(default=4096, gt=0)
+    # A ceiling, not a target. Reasoning models (gpt-6-luna) count their hidden
+    # thinking here too, so leave room: a CV parse needed more than 4096.
+    llm_max_output_tokens: int = Field(default=16384, gt=0)
 
     # --- Job search (see api/sources)
     jobs_search_terms: list[str] = ["Full Stack AI Engineer"]  # env: JSON list

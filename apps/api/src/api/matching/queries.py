@@ -28,7 +28,11 @@ class Query:
 
 
 def build_queries(cv: ParsedCv) -> list[Query]:
-    skills = list(dict.fromkeys(skill.name for skill in cv.skills))[:MAX_SKILLS]  # unique
+    # Unique names; spoken languages a parser listed as skills too are left out
+    # ("Experience with English" would match every English ad)
+    spoken = {language.name.casefold() for language in cv.languages}
+    names = (skill.name for skill in cv.skills if skill.name.casefold() not in spoken)
+    skills = list(dict.fromkeys(names))[:MAX_SKILLS]
     summary = ". ".join(
         part
         for part in (cv.headline, "Skills: " + ", ".join(skills[:SUMMARY_SKILLS]) if skills else "")

@@ -174,3 +174,25 @@ async def test_hard_filters_hide_jobs_before_the_reranker(session: AsyncSession)
     assert "Kotlin Entwickler" not in [m.title for m in result.matches]
     # The reranker never saw it: 3 jobs numbered, no 4th
     assert '<job n="4">' not in provider.prompts[0][1].content
+
+
+async def test_the_same_ad_in_several_cities_is_one_result(session: AsyncSession) -> None:
+    ad = "Dein Profil\n- Kotlin und Jetpack Compose"
+    for number, city in enumerate(("Kassel", "Leipzig", "Erfurt")):
+        await add_job(session, f"R-{number}", ad, title="Android Engineer (m/w/d)", location=city)
+    await add_job(session, "R-9", ad, title="Android Engineer - Basel", location="Basel")
+    provider = SearchProvider()
+    await index_pending(session, client(provider))
+
+    result = await search_jobs(session, client(provider), CV, use_reranker=False)
+
+    titles = [m.title for m in result.matches]
+    assert titles.count("Android Engineer (m/w/d)") == 1
+    assert "Android Engineer - Basel" not in titles  # the city in the title is ignored
+    [kept] = [m for m in result.matches if m.title == "Android Engineer (m/w/d)"]
+    assert sorted([kept.location, *kept.other_locations]) == [
+        "Basel",
+        "Erfurt",
+        "Kassel",
+        "Leipzig",
+    ]

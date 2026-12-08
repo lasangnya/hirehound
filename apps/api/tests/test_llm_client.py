@@ -13,6 +13,7 @@ from api.llm import (
     InvalidOutputError,
     LlmClient,
     Message,
+    OutputTruncatedError,
     Purpose,
     TransientLlmError,
 )
@@ -321,3 +322,21 @@ async def test_embed_checks_the_budget() -> None:
 
     with pytest.raises(BudgetExceededError):
         await client.embed(Purpose.EMBED_JOB, ["Python"])
+
+
+async def test_cut_off_output_is_logged_with_its_cost_then_falls_back() -> None:
+    cut = ProviderResponse(text='{"skills": ["Py', input_tokens=2000, output_tokens=4096)
+    provider = FakeProvider(OutputTruncatedError("cut off", cut), '{"skills": ["Python"]}')
+    client, log, _ = make_client(provider)
+
+    result = await client.generate(Purpose.CV_PARSE, MESSAGES, Skills)
+
+    assert result.used_fallback is True
+    first = log.records[0]
+    assert (first.status, first.input_tokens, first.output_tokens) == (
+        LlmCallStatus.ERROR,
+        2000,
+        4096,
+    )
+    # gpt-6-luna: 2000 * $0.10 + 4096 * $0.50 per 1M = $0.002248, paid although it failed
+    assert first.cost_usd == Decimal("0.002248")
