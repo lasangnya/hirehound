@@ -68,6 +68,37 @@ describe("extractJob", () => {
     expect(job.text).toContain("3+ years with Python");
   });
 
+  it("reads LinkedIn's signed-in page by what's visible, not its hashed class names", () => {
+    document.head.innerHTML = `<title>(3) Systems Engineer (m/w/d) | ACME | LinkedIn</title>`;
+    const doc = page(`
+      <main class="k3ijv0">
+        <div class="k3iayy"><p>38 results</p><p>Other job · Other company</p></div>
+        <div class="k3ikfs">
+          <a class="k3ikqe" aria-label="Company, ACME." href="/company/acme/">ACME</a>
+          <p>Systems Engineer (m/w/d)</p>
+          <p>Bremen, Germany · Reposted 4 days ago · Over 100 people clicked apply</p>
+        </div>
+        <div class="k3ikfs" componentkey="x">
+          <div><h2>About the job</h2></div>
+          <p>${AD}</p>
+          <button>… more</button>
+        </div>
+        <div><h2>About the company</h2><p>Imprint</p></div>
+      </main>`);
+
+    const job = extractJob(doc, "https://www.linkedin.com/jobs/search-results/?currentJobId=4432603045&trk=x");
+
+    expect(job).toMatchObject({
+      url: "https://www.linkedin.com/jobs/view/4432603045/",
+      title: "Systems Engineer (m/w/d)",
+      company: "ACME",
+      location: "Bremen, Germany",
+      from: "linkedin",
+    });
+    expect(job.text).toMatch(/^We build AI tools/);
+    expect(job.text).not.toMatch(/results|Imprint|more$/);
+  });
+
   it("falls back to the main content, h1 and site name on any page", () => {
     document.head.innerHTML = `<title>Job</title><meta property="og:site_name" content="ACME Careers">`;
     const doc = page(`<nav>Menu</nav><h1>Backend Engineer</h1><main>${AD}</main><footer>Imprint</footer>`);
