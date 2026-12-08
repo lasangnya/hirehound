@@ -24,7 +24,7 @@ def missing(skill: str, importance: str = "must", requirement: str | None = None
 
 
 def fit(score: int, *gaps: dict[str, str]) -> FitVerdict:
-    return FitVerdict(score=score, summary="", matched=[], missing=list(gaps))  # type: ignore[arg-type]
+    return FitVerdict(score=score, summary="", matched=[], missing=list(gaps))
 
 
 def test_merged_names_count_as_one_skill() -> None:

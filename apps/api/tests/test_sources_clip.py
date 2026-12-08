@@ -45,7 +45,7 @@ def test_other_pages_drop_tracking_and_fragment() -> None:
 
 def test_clip_becomes_a_job() -> None:
     clip = ClipIn(
-        url="https://jobs.example.com/ai-engineer",  # type: ignore[arg-type]
+        url="https://jobs.example.com/ai-engineer",
         title=" AI Engineer ",
         company="ACME",
         text=TEXT,
