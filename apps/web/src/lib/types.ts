@@ -78,3 +78,44 @@ export type MatchEvent =
   | { event: "verdict_failed"; data: { job_id: string; error: string } }
   | { event: "done"; data: Done }
   | { event: "error"; data: { message: string } };
+
+/** GET /jobs/{id} and the /jobs/{id}/verdict events. Mirrors
+ * apps/api/src/api/routes/jobs.py: change both together. */
+
+export interface Block {
+  kind: "heading" | "bullet" | "text";
+  start: number; // offsets into JobDetail.text; end is exclusive
+  end: number;
+}
+
+export interface JobDetail {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  source: string;
+  language: string | null;
+  remote: "remote" | "hybrid" | "on_site" | "unknown";
+  posted_at: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string | null;
+  text: string; // plain text, never HTML
+  blocks: Block[];
+}
+
+/** Where one verdict item's ad quote is in JobDetail.text. */
+export interface Highlight {
+  start: number;
+  end: number;
+  kind: "matched" | "missing";
+  index: number; // position in verdict.matched or verdict.missing
+  importance: "must" | "nice" | null;
+}
+
+export type JobVerdictEvent =
+  | { event: "status"; data: { message: string } }
+  | { event: "verdict"; data: { verdict: Verdict; highlights: Highlight[] } }
+  | { event: "done"; data: { cost_usd: string } }
+  | { event: "error"; data: { message: string } };

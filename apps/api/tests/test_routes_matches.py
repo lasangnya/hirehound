@@ -15,7 +15,7 @@ from api.config import Settings, get_settings
 from api.db import get_session
 from api.llm import BudgetExceededError, LlmClient, TransientLlmError
 from api.main import app
-from api.routes.matches import get_llm
+from api.routes.deps import get_llm
 from tests.test_llm_client import MemoryCallLog
 from tests.test_matching_verdict import VerdictProvider, client, setup, verdict
 

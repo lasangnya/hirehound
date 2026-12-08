@@ -2,7 +2,7 @@
 so it's free, fast, and the same ad always gives the same chunks.
 
 Ads mark headings in many ways ("# Your Tasks", "**Ihr Profil**", "OUR OFFER",
-or a plain short line "Das bringst du mit"); `_heading()` recognises them, and
+or a plain short line "Das bringst du mit"); `heading()` recognises them, and
 `classify()` maps the heading to a ChunkSection with English and German phrases.
 """
 
@@ -84,15 +84,15 @@ def _sections(description: str) -> list[tuple[str | None, list[str]]]:
     sections: list[tuple[str | None, list[str]]] = [(None, [])]
     for raw in description.splitlines():
         line = raw.strip()
-        heading = _heading(line)
+        heading = heading_of(line)
         if heading is not None:
             sections.append((heading, []))
-        elif line:
+        elif line and not is_contact_line(line):
             sections[-1][1].append(line)
     return [(heading, lines) for heading, lines in sections if lines]
 
 
-def _heading(line: str) -> str | None:
+def heading_of(line: str) -> str | None:
     """The heading text if `line` is a heading, else None."""
     if not line:
         return None
@@ -110,6 +110,24 @@ def _heading(line: str) -> str | None:
     if classify(text) is not ChunkSection.OTHER:  # "Das bringst du mit"
         return text
     return None
+
+
+# Contact details sometimes sit under no heading (or a heading we don't know),
+# so the contact sections dropped above don't catch them: drop such lines too.
+# A recruiter's email or phone number is never evidence of fit.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_PHONE_LABEL = re.compile(r"\b(tel|telefon|phone|mobil|mobile|fon)\b\.?\s*:?\s*[+\d(]", re.I)
+# "+49 30 1234567", "030 / 123 45 67", "0171-1234567": starts with + or a 0 that
+# begins a number (not the 0s inside "60000"); no dots, so dates don't match
+_PHONE = re.compile(r"(?<![\w.,])(\+|0)[\d ()/-]{6,}\d")
+
+
+def is_contact_line(line: str) -> bool:
+    """True for a line with an email address or a phone number."""
+    if _EMAIL.search(line) or _PHONE_LABEL.search(line):
+        return True
+    # A phone number has 7 to 15 digits (E.164 allows at most 15)
+    return any(7 <= sum(c.isdigit() for c in m.group()) <= 15 for m in _PHONE.finditer(line))
 
 
 def _split_long(lines: list[str]) -> list[str]:
