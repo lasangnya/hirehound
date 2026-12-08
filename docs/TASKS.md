@@ -31,7 +31,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Milestone: clip a LinkedIn job and see its fit
 
 ## Phase 4: Evals
-- [x] Labelled set from data/applications.csv (gitignored) + synthetic sample set committed — real set lives in data/evals/real (same format as the synthetic one); its labels are Claude's drafts until Lasan checks them
+- [x] Labelled set from data/applications.csv (gitignored) + synthetic sample set committed — real set lives in data/evals/real (same format as the synthetic one); labels drafted by Claude, checked by Lasan
 - [ ] Matching eval (precision at 10) and a baseline score
 - [ ] GitHub Action that fails below the baseline
 - [ ] Milestone: eval score in the README
