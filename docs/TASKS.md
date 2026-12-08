@@ -28,7 +28,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Job detail with highlighted matching lines and a streaming verdict
 - [x] Skill-gap view across top matches
 - [x] Clip extension: save the job being viewed, show its fit score (learn: Manifest V3)
-- [ ] Milestone: clip a LinkedIn job and see its fit
+- [x] Milestone: clip a LinkedIn job and see its fit
 
 ## Phase 4: Evals
 - [ ] Labelled set from data/applications.csv (gitignored) + synthetic sample set committed

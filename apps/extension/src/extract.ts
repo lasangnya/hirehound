@@ -108,6 +108,46 @@ export function extractJob(doc: Document = document, url: string = location.href
 
   // 2. LinkedIn's job panel (on a job page or the panel beside a search list)
   if (/(^|\.)linkedin\.com$/.test(new URL(url).hostname)) {
+    // One URL per job, whichever view it was clipped from, so a second clip
+    // updates the first; also drops LinkedIn's tracking parameters.
+    const jobId =
+      new URL(url).searchParams.get("currentJobId") ?? /\/jobs\/view\/(?:[^/?]*-)?(\d+)/.exec(url)?.[1];
+    if (jobId && /^\d+$/.test(jobId)) result.url = `https://www.linkedin.com/jobs/view/${jobId}/`;
+
+    // The signed-in page (2026) has no ids, no h1 and class names that are
+    // build hashes, so it's read by what the user sees: the tab title
+    // "Title | Company | LinkedIn", the company link's label, the top card's
+    // "place · posted …" line and the section under "About the job".
+    const parts = clean(doc.title).replace(/^\(\d+\+?\)\s*/, "").split(" | ");
+    if (parts.length >= 3 && parts[parts.length - 1] === "LinkedIn") {
+      result.title = parts.slice(0, -2).join(" | ");
+      result.company = parts[parts.length - 2] ?? "";
+    }
+    const companyLink = doc.querySelector('a[aria-label^="Company, "]');
+    if (companyLink && parts.length < 3) {
+      result.company = clean(companyLink.getAttribute("aria-label")?.replace(/^Company, /, "").replace(/\.$/, ""));
+    }
+    // The top card is the company link's nearest ancestor with a "·" line
+    const placeLine = (el: Element | null): string | undefined =>
+      textOf(el)
+        .split("\n")
+        .find((line) => line.includes(" · "));
+    let card: Element | null = companyLink;
+    for (let up = 0; card && up < 8 && !placeLine(card); up++) card = card.parentElement;
+    const shown = card ? placeLine(card) : undefined;
+    if (shown) result.location = clean(shown.split(" · ")[0]);
+
+    const heading = [...doc.querySelectorAll("h2")].find((h) => /^about the job$/i.test(clean(h.textContent)));
+    let section: Element | null = heading ?? null;
+    while (section && section.parentElement && textOf(section).length < 100) section = section.parentElement;
+    if (heading && section && section !== doc.body) {
+      result.text = textOf(section)
+        .replace(/^about the job\s*/i, "")
+        .replace(/\s*… ?(more|mehr)$/i, "");
+      result.from = "linkedin";
+    }
+
+    // The older page (still served when signed out)
     const title = first([
       ".job-details-jobs-unified-top-card__job-title",
       ".jobs-unified-top-card__job-title",
