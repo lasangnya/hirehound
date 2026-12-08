@@ -20,7 +20,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Hybrid search + rank fusion + reranker
 - [x] Fit verdict: score, matched and missing skills, each with a quote from the ad
 - [x] Hard filters: German required, years, location
-- [ ] Matches endpoint with SSE streaming
+- [x] Matches endpoint with SSE streaming
 - [ ] Milestone: top 10 jobs with reasons and quotes
 
 ## Phase 3: Web app and clip extension

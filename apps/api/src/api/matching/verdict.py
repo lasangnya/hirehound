@@ -14,6 +14,7 @@ import asyncio
 import logging
 import sys
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -192,6 +193,98 @@ def _job_for_prompt(job: Job) -> str:
     )
 
 
+@dataclass(frozen=True)
+class SearchDone:
+    """First event: the ranked jobs (with any cached verdicts) and the hidden ones."""
+
+    results: list[MatchWithVerdict]
+    filtered: list[FilteredJob]
+    cost_usd: Decimal
+
+
+@dataclass(frozen=True)
+class VerdictReady:
+    job_id: uuid.UUID
+    verdict: Match
+    cost_usd: Decimal
+
+
+@dataclass(frozen=True)
+class VerdictFailed:
+    job_id: uuid.UUID
+    error: str
+
+
+MatchEvent = SearchDone | VerdictReady | VerdictFailed
+
+
+async def stream_matches(
+    session: AsyncSession,
+    llm: LlmClient,
+    profile: Profile,
+    *,
+    top: int = 10,
+    use_reranker: bool = True,
+    filters: Filters | None = None,
+) -> AsyncIterator[MatchEvent]:
+    """Search, then verdicts for the top jobs, as events while the work completes:
+    SearchDone first, then one VerdictReady or VerdictFailed per job that had no
+    fresh cached verdict, in the order they finish.
+
+    Search and LLM errors (e.g. the budget is used up) are raised to the caller.
+    """
+    if profile.parsed is None:
+        raise ValueError("this profile has no parsed CV")
+    cv = ParsedCv.model_validate(profile.parsed)
+    found = await search_jobs(
+        session, llm, cv, limit=top, use_reranker=use_reranker, filters=filters
+    )
+    job_ids = [m.job_id for m in found.matches]
+    cached = await _fresh_verdicts(session, profile.id, job_ids)
+    yield SearchDone(
+        results=[
+            MatchWithVerdict(m, cached.get(m.job_id), cached=m.job_id in cached)
+            for m in found.matches
+        ],
+        filtered=found.filtered,
+        cost_usd=found.cost_usd,
+    )
+
+    jobs = {j.id: j for j in await session.scalars(select(Job).where(Job.id.in_(job_ids)))}
+    to_compute = [jobs[job_id] for job_id in job_ids if job_id not in cached]
+    if not to_compute:
+        return
+
+    # LLM calls run in parallel (at most CONCURRENT_CALLS at once) and don't touch
+    # the database: one session can't be shared between tasks. Each result is
+    # saved here, one at a time, as soon as it arrives.
+    limit = asyncio.Semaphore(CONCURRENT_CALLS)
+
+    async def compute(job: Job) -> tuple[Job, VerdictOutcome | LlmError]:
+        async with limit:
+            try:
+                return job, await fit_verdict(llm, cv, profile.cv_text, job)
+            except LlmError as error:
+                logger.warning("verdict for job %s failed: %s", job.id, error)
+                return job, error
+
+    tasks = [asyncio.create_task(compute(job)) for job in to_compute]
+    try:
+        for next_done in asyncio.as_completed(tasks):
+            job, outcome = await next_done
+            if isinstance(outcome, LlmError):
+                yield VerdictFailed(job.id, f"{type(outcome).__name__}: {outcome}")
+                continue
+            saved = await _save(session, job.id, profile.id, outcome)
+            await session.commit()
+            yield VerdictReady(job.id, saved, outcome.cost_usd)
+    finally:
+        # The client went away (or something failed): stop paying for verdicts
+        # nobody will see
+        for task in tasks:
+            task.cancel()
+
+
 async def match_jobs(
     session: AsyncSession,
     llm: LlmClient,
@@ -201,45 +294,23 @@ async def match_jobs(
     use_reranker: bool = True,
     filters: Filters | None = None,
 ) -> MatchReport:
-    """Search, then a verdict for each of the top jobs (cached ones reused)."""
-    if profile.parsed is None:
-        raise ValueError("this profile has no parsed CV")
-    cv = ParsedCv.model_validate(profile.parsed)
-    found = await search_jobs(
-        session, llm, cv, limit=top, use_reranker=use_reranker, filters=filters
-    )
-    report = MatchReport(cost_usd=found.cost_usd, filtered=found.filtered)
-    if not found.matches:
-        return report
-
-    job_ids = [m.job_id for m in found.matches]
-    jobs = {j.id: j for j in await session.scalars(select(Job).where(Job.id.in_(job_ids)))}
-    cached = await _fresh_verdicts(session, profile.id, job_ids)
-    to_compute = [jobs[job_id] for job_id in job_ids if job_id not in cached]
-
-    # LLM calls in parallel (at most CONCURRENT_CALLS at once); a session can't be
-    # shared between tasks, so the database writes happen afterwards, one by one
-    limit = asyncio.Semaphore(CONCURRENT_CALLS)
-
-    async def compute(job: Job) -> VerdictOutcome | LlmError:
-        async with limit:
-            try:
-                return await fit_verdict(llm, cv, profile.cv_text, job)
-            except LlmError as error:
-                logger.warning("verdict for job %s failed: %s", job.id, error)
-                return error
-
-    outcomes = await asyncio.gather(*(compute(job) for job in to_compute))
-    computed: dict[uuid.UUID, Match] = {}
-    for job, outcome in zip(to_compute, outcomes, strict=True):
-        if isinstance(outcome, VerdictOutcome):
-            computed[job.id] = await _save(session, job.id, profile.id, outcome)
-            report.cost_usd += outcome.cost_usd
-    await session.commit()
-
-    for match in found.matches:
-        verdict = cached.get(match.job_id) or computed.get(match.job_id)
-        report.results.append(MatchWithVerdict(match, verdict, cached=match.job_id in cached))
+    """All of stream_matches() collected into one report (for the command)."""
+    report = MatchReport()
+    verdicts: dict[uuid.UUID, Match] = {}
+    async for event in stream_matches(
+        session, llm, profile, top=top, use_reranker=use_reranker, filters=filters
+    ):
+        match event:
+            case SearchDone():
+                report.results, report.filtered = event.results, event.filtered
+                report.cost_usd += event.cost_usd
+            case VerdictReady():
+                verdicts[event.job_id] = event.verdict
+                report.cost_usd += event.cost_usd
+            case VerdictFailed():
+                pass  # stays without a verdict; already logged
+    for result in report.results:
+        result.verdict = result.verdict or verdicts.get(result.match.job_id)
     return report
 
 

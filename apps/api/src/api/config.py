@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Required, no default: fail at startup if missing. SecretStr hides the
     # password in logs and reprs; call .get_secret_value() to use it.
     database_url: SecretStr
+    # Bearer token for every endpoint except /health (single user). Required: the
+    # API refuses requests (503) until it's set. Make one: openssl rand -hex 32
+    api_token: SecretStr | None = None
     # Save full LLM prompts/responses (they contain CV text). On locally for
     # debugging and evals; keep off in the cloud.
     llm_store_payloads: bool = False
@@ -74,6 +77,7 @@ class Settings(BaseSettings):
     match_german_level: str | None = None
 
     @field_validator(
+        "api_token",
         "openai_api_key",
         "openai_base_url",
         "llm_fallback_model",
