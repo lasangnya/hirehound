@@ -1,5 +1,7 @@
 import "server-only"; // a build error if a Client Component ever imports this file
 
+import { connection } from "next/server";
+
 /**
  * Calls to the Hirehound API (FastAPI), made by the Next.js server only.
  *
@@ -22,6 +24,9 @@ function config(): { url: string; token: string } {
 
 /** fetch() against the API with the token added. Never cached: always live data. */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  // API data is per request: never call it while prerendering at build time
+  // (the build has no token, and its answer would be frozen into the page)
+  await connection();
   const { url, token } = config();
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);

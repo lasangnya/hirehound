@@ -119,3 +119,29 @@ export type JobVerdictEvent =
   | { event: "verdict"; data: { verdict: Verdict; highlights: Highlight[] } }
   | { event: "done"; data: { cost_usd: string } }
   | { event: "error"; data: { message: string } };
+
+/** GET /skill-gaps. Mirrors apps/api/src/api/routes/gaps.py: change both together. */
+
+export interface GapJob {
+  job_id: string;
+  title: string;
+  company: string;
+  score: number;
+  requirement: string;
+  ad_quote: string;
+  importance: "must" | "nice";
+}
+
+export interface SkillGap {
+  skill: string;
+  must: number; // jobs where it's a must-have
+  nice: number; // jobs where it's only nice to have
+  unlocks: number; // jobs where it's the only missing must-have
+  jobs: GapJob[];
+}
+
+export interface GapReport {
+  jobs: number; // verdicts looked at; 0 means "run the matching first"
+  gaps: SkillGap[];
+  cost_usd: string; // merging skill names seen for the first time; usually "0"
+}

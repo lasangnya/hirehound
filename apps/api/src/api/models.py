@@ -285,3 +285,18 @@ class Match(Base):
     computed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class SkillAlias(Base):
+    """How a skill name from a verdict is counted in the skill-gap report:
+    "Agile development" -> "Agile", "Protobuf" -> "Protocol Buffers".
+
+    Shared by all CV versions (a skill's name doesn't depend on the CV). A name
+    is merged once, by the LLM, and stored, so the same names cost nothing again.
+    """
+
+    __tablename__ = "skill_aliases"
+
+    name_key: Mapped[str] = mapped_column(Text, primary_key=True)  # gaps.skill_key(name)
+    skill: Mapped[str] = mapped_column(Text)  # the name it's counted under
+    created_at: Mapped[datetime] = created_at()

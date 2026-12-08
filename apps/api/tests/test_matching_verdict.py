@@ -40,7 +40,9 @@ def verdict(**overrides: Any) -> dict[str, Any]:
                 "cv_quote": "5 years of Kotlin",
             }
         ],
-        "missing": [{"requirement": "Go", "ad_quote": "Go is a plus", "importance": "nice"}],
+        "missing": [
+            {"requirement": "Go", "ad_quote": "Go is a plus", "importance": "nice", "skill": "Go"}
+        ],
     }
     return reply | overrides
 
