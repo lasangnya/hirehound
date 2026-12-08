@@ -3,8 +3,9 @@
     uv run python -m api.llm.try_it
     uv run python -m api.llm.try_it "Your own short text about a job or a CV"
 
-Needs HIREHOUND_OPENAI_API_KEY in .env and Postgres running (the call is
-logged to llm_calls). Uses the small model; costs a fraction of a cent.
+Needs Postgres running (the call is logged to llm_calls). Uses the small
+model: with an OpenAI model it needs HIREHOUND_OPENAI_API_KEY and costs a
+fraction of a cent; with ollama/... it's free and needs Ollama running.
 """
 
 import asyncio

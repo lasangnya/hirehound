@@ -2,7 +2,7 @@
 #   docker compose up -d      start
 #   docker compose ps         status (db should be "healthy")
 #   docker compose down       stop (data stays in the volume)
-#   docker compose down -v    stop and DELETE the database
+#   docker compose down -v    stop and DELETE the database (and Ollama models)
 name: hirehound
 
 services:
@@ -24,5 +24,20 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional local LLM. Starts only with the profile:
+  #   docker compose --profile ollama up -d
+  #   docker compose exec ollama ollama pull qwen3:8b
+  # On a Mac, prefer the native Ollama app instead: Docker can't use the Apple
+  # GPU, so models run much slower in this container.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-models:/root/.ollama  # downloaded models survive restarts
+
 volumes:
   db-data:
+  ollama-models:

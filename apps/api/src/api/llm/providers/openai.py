@@ -1,7 +1,7 @@
 """OpenAI provider, via the Chat Completions API.
 
 Chat Completions (not the newer Responses API) because Ollama and many other
-servers speak the same format: point `base_url` at them and this class works.
+servers speak the same format. OllamaProvider (ollama.py) is a subclass.
 """
 
 from collections.abc import Sequence
@@ -27,6 +27,8 @@ from api.llm.types import Message, ProviderResponse
 
 class OpenAIProvider:
     name = "openai"
+    # Newer OpenAI name for the output limit; Ollama only knows "max_tokens"
+    token_limit_field = "max_completion_tokens"
 
     def __init__(
         self,
@@ -48,7 +50,7 @@ class OpenAIProvider:
         max_output_tokens: int,
         timeout_s: float,
     ) -> ProviderResponse:
-        extra: dict[str, Any] = {}
+        extra: dict[str, Any] = {self.token_limit_field: max_output_tokens}
         if schema is not None:
             # Structured Outputs: the API constrains the output to this schema
             extra["response_format"] = {
@@ -64,12 +66,11 @@ class OpenAIProvider:
             completion = await self._client.chat.completions.create(
                 model=model,
                 messages=[m.model_dump() for m in messages],  # type: ignore[misc]
-                max_completion_tokens=max_output_tokens,
                 timeout=timeout_s,
                 **extra,
             )
         except openai.OpenAIError as error:
-            raise _translate(error) from error
+            raise self._translate(error) from error
 
         choice = completion.choices[0]
         if choice.message.refusal:
@@ -88,8 +89,11 @@ class OpenAIProvider:
             output_tokens=usage.completion_tokens if usage else 0,
         )
 
+    def _translate(self, error: openai.OpenAIError) -> LlmError:
+        return translate_error(error)
 
-def _translate(error: openai.OpenAIError) -> LlmError:
+
+def translate_error(error: openai.OpenAIError) -> LlmError:
     """SDK errors -> our errors, which decide retry and fallback."""
     message = f"{type(error).__name__}: {error}"
     if isinstance(error, openai.RateLimitError):

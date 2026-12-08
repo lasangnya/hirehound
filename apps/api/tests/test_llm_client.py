@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from pydantic import BaseModel
 
+from api.config import Settings
 from api.llm import (
     BudgetExceededError,
     ConfigLlmError,
@@ -16,6 +17,7 @@ from api.llm import (
     TransientLlmError,
 )
 from api.llm.call_log import CallRecord
+from api.llm.client import build_providers
 from api.llm.pricing import UnknownModelPriceError
 from api.llm.types import ProviderResponse
 from api.models import LlmCallStatus
@@ -81,7 +83,8 @@ def make_client(
         "monthly_budget_usd": Decimal("5"),
         "sleep": fake_sleep,
     } | overrides
-    return LlmClient(provider, log, **options), log, sleeps  # type: ignore[arg-type]
+    client = LlmClient({"openai": provider}, log, **options)  # type: ignore[arg-type]
+    return client, log, sleeps
 
 
 async def test_structured_output_is_validated_and_logged() -> None:
@@ -190,3 +193,59 @@ async def test_budget_reached_blocks_the_call() -> None:
 def test_models_without_a_price_fail_at_startup() -> None:
     with pytest.raises(UnknownModelPriceError):
         make_client(FakeProvider(), small_model="gpt-imaginary")
+
+
+async def test_each_model_goes_to_its_own_provider() -> None:
+    local = FakeProvider("not json", "still not json")  # local model keeps failing
+    local.name = "ollama"
+    remote = FakeProvider('{"skills": ["Go"]}')
+    remote.name = "openai"
+    log = MemoryCallLog()
+    client = LlmClient(
+        {"ollama": local, "openai": remote},
+        log,
+        small_model="ollama/qwen3:8b",
+        strong_model=STRONG,
+        fallback_model=FALLBACK,
+        monthly_budget_usd=Decimal("5"),
+    )
+
+    result = await client.generate(Purpose.CV_PARSE, MESSAGES, Skills)
+
+    # Ollama gets the name without the prefix; OpenAI is the fallback
+    assert [model for model, _ in local.calls] == ["qwen3:8b", "qwen3:8b"]
+    assert [model for model, _ in remote.calls] == [FALLBACK]
+    assert result.used_fallback is True
+    assert [(r.provider, r.model, r.cost_usd) for r in log.records] == [
+        ("ollama", "ollama/qwen3:8b", Decimal(0)),  # local calls are free but logged
+        ("ollama", "ollama/qwen3:8b", Decimal(0)),
+        ("openai", FALLBACK, Decimal("0.001500")),
+    ]
+
+
+def test_models_without_a_provider_fail_at_startup() -> None:
+    with pytest.raises(ConfigLlmError, match="ollama/qwen3:8b"):
+        make_client(FakeProvider(), small_model="ollama/qwen3:8b")
+
+
+def settings(**values: object) -> Settings:
+    return Settings(database_url="postgresql+psycopg://x@localhost/x", **values)  # type: ignore[arg-type]
+
+
+def test_all_local_models_need_no_openai_key() -> None:
+    providers = build_providers(
+        settings(
+            openai_api_key=None,
+            llm_small_model="ollama/qwen3:8b",
+            llm_strong_model="ollama/qwen3:32b",
+            llm_fallback_model=None,
+        )
+    )
+    assert list(providers) == ["ollama"]
+
+
+def test_any_openai_model_needs_the_key() -> None:
+    with pytest.raises(ConfigLlmError, match="HIREHOUND_OPENAI_API_KEY"):
+        build_providers(
+            settings(openai_api_key=None, llm_small_model="ollama/qwen3:8b")  # strong is OpenAI
+        )

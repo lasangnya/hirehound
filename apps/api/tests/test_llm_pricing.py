@@ -17,3 +17,11 @@ def test_cost_uses_cheaper_price_for_cached_input() -> None:
 def test_unknown_model_has_no_price() -> None:
     with pytest.raises(UnknownModelPriceError, match="pricing.py"):
         cost_usd("gpt-imaginary", 1, 0, 1)
+
+
+def test_local_models_are_free() -> None:
+    assert cost_usd("ollama/qwen3:8b", 10_000, 0, 2_000) == Decimal(0)
+
+
+def test_openai_prefix_is_optional() -> None:
+    assert cost_usd("openai/gpt-6-luna", 10_000, 0, 0) == cost_usd("gpt-6-luna", 10_000, 0, 0)

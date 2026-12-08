@@ -1,4 +1,4 @@
-"""The interface every LLM provider implements (OpenAI now, Ollama later)."""
+"""The interface every LLM provider implements (OpenAI, Ollama)."""
 
 from collections.abc import Sequence
 from typing import Protocol
