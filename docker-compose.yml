@@ -5,7 +5,7 @@
 #   docker compose down            stop (data stays in the volume)
 #   docker compose down -v         stop and DELETE the database (and Ollama models)
 #
-# Start order: db (healthy) -> migrate (finished) -> api + worker.
+# Start order: db (healthy) -> migrate (finished) -> api + worker -> web.
 name: hirehound
 
 # Shared settings for the services built from apps/api (a YAML anchor, reused below)
@@ -69,6 +69,26 @@ services:
     <<: *api
     command: ["python", "-m", "api.sources.worker"]
     restart: unless-stopped
+
+  # The web app: http://localhost:3000. Gets only what it needs (not the whole
+  # .env): the API's address inside Compose, and the token to call it with.
+  web:
+    build: apps/web
+    image: hirehound-web
+    restart: unless-stopped
+    environment:
+      HIREHOUND_API_URL: http://api:8000
+      HIREHOUND_API_TOKEN: ${HIREHOUND_API_TOKEN:?set HIREHOUND_API_TOKEN in .env}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   # Optional local LLM. Starts only with the profile:
   #   docker compose --profile ollama up -d

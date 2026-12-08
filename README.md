@@ -38,8 +38,10 @@ Needs Docker.
 
 ```bash
 cp .env.example .env              # then change the password, search terms and LLM key
-docker compose up -d --build      # database, migrations, API and the job worker
+docker compose up -d --build      # database, migrations, API, job worker and web app
 ```
+
+- Web app: http://localhost:3000. "Find matches" streams your best jobs, each fit verdict filling in as it's ready, sorted by fit. It costs a little per run (about $0.015 for 10 new verdicts; verdicts already computed are reused).
 
 - API: http://localhost:8000/docs. Every endpoint except `/health` needs `Authorization: Bearer <HIREHOUND_API_TOKEN>` (set it in `.env`).
 - Matches for your CV, streamed as they're ready: `curl -N -H "Authorization: Bearer $TOKEN" localhost:8000/matches`
