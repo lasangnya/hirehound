@@ -107,6 +107,7 @@ async def test_clipping_again_updates_the_same_job(
 
 
 async def test_too_little_text_is_refused(overrides: dict[Any, Any]) -> None:
+    use_llm(overrides, client(VerdictProvider({})))  # CI has no API key: never the real one
     response = await post("/clip", BODY | {"text": "Apply now"}, AUTH)
     assert response.status_code == 422
 
