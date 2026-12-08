@@ -1,0 +1,10 @@
+{
+  "name": "synthetic",
+  "description": "A fictional senior Android engineer in Berlin (tests/fixtures/sample_cv.txt in apps/api, parsed once) and 38 made-up ads: 12 the candidate would apply to, 26 to skip, many of them traps that share words with the CV.",
+  "filters": {
+    "locations": ["Berlin"],
+    "remote_ok": true,
+    "years_tolerance": 2,
+    "german_level": null
+  }
+}

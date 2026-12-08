@@ -1,0 +1,137 @@
+{
+  "headline": "Senior Android Engineer",
+  "stated_total_years": 7,
+  "skills": [
+    {
+      "name": "Android",
+      "category": "platform",
+      "years": null,
+      "evidence": "building Android apps used by millions."
+    },
+    {
+      "name": "Kotlin",
+      "category": "language",
+      "years": 5,
+      "evidence": "5 years of Kotlin"
+    },
+    {
+      "name": "Jetpack Compose",
+      "category": "framework",
+      "years": null,
+      "evidence": "recently Jetpack Compose"
+    },
+    {
+      "name": "Coroutines",
+      "category": "framework",
+      "years": null,
+      "evidence": "using Kotlin and Coroutines."
+    },
+    {
+      "name": "React",
+      "category": "framework",
+      "years": null,
+      "evidence": "recently Jetpack Compose and React."
+    },
+    {
+      "name": "TypeScript",
+      "category": "language",
+      "years": null,
+      "evidence": "TypeScript"
+    },
+    {
+      "name": "Git",
+      "category": "tool",
+      "years": null,
+      "evidence": "Git"
+    },
+    {
+      "name": "GitHub Actions",
+      "category": "tool",
+      "years": null,
+      "evidence": "GitHub Actions"
+    },
+    {
+      "name": "Figma",
+      "category": "tool",
+      "years": null,
+      "evidence": "Figma"
+    },
+    {
+      "name": "CI/CD",
+      "category": "practice",
+      "years": null,
+      "evidence": "Set up CI/CD with GitHub Actions"
+    },
+    {
+      "name": "UI testing",
+      "category": "practice",
+      "years": null,
+      "evidence": "automated UI tests."
+    },
+    {
+      "name": "Code review",
+      "category": "practice",
+      "years": null,
+      "evidence": "introduced code review guidelines."
+    },
+    {
+      "name": "Design systems",
+      "category": "practice",
+      "years": null,
+      "evidence": "Built a design system shared by the Android and web teams."
+    }
+  ],
+  "experience": [
+    {
+      "title": "Senior Android Engineer",
+      "company": "Example Mobility GmbH",
+      "location": "Berlin",
+      "start": "2022-03",
+      "end": null,
+      "is_current": true,
+      "highlights": [
+        "Led the migration of the booking flow to Jetpack Compose, cutting crash rate by 40%.",
+        "Mentored three junior engineers and introduced code review guidelines.",
+        "Built a design system shared by the Android and web teams."
+      ]
+    },
+    {
+      "title": "Android Developer",
+      "company": "Sample Apps Ltd",
+      "location": "Colombo",
+      "start": "2018",
+      "end": "2022",
+      "is_current": false,
+      "highlights": [
+        "Shipped a payments app with 1M+ downloads using Kotlin and Coroutines.",
+        "Set up CI/CD with GitHub Actions and automated UI tests."
+      ]
+    }
+  ],
+  "education": [
+    {
+      "institution": "University of Example",
+      "degree": "BSc",
+      "field": "Computer Science",
+      "start": "2014",
+      "end": "2018"
+    }
+  ],
+  "languages": [
+    {
+      "name": "English",
+      "level": "fluent"
+    },
+    {
+      "name": "German",
+      "level": "B1"
+    },
+    {
+      "name": "Sinhala",
+      "level": "native"
+    }
+  ],
+  "certifications": [
+    "Associate Android Developer (Google)"
+  ]
+}

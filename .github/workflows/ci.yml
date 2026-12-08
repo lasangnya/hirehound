@@ -70,6 +70,37 @@ jobs:
       - name: Tests (pytest)
         run: uv run pytest
 
+  evals:
+    name: Evals (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/evals
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: packages/evals/uv.lock
+
+      # Also installs apps/api (a path dependency): the evals run the API's real code
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Format check (ruff)
+        run: uv run ruff format --check .
+
+      - name: Type check (mypy)
+        run: uv run mypy src tests
+
+      - name: Tests (pytest)
+        run: uv run pytest
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: ubuntu-latest

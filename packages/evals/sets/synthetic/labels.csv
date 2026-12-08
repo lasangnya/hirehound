@@ -1,0 +1,39 @@
+job,label,labelled_by,note
+account-executive-saas-berlin,skipped,claude,sales
+android-aosp-automotive-berlin,skipped,claude,"trap: says Android, but platform C++ / embedded work"
+android-bootcamp-instructor-berlin,skipped,claude,"trap: Kotlin and Android, but teaching"
+android-design-system-berlin,interview,claude,Compose design system; matches CV highlight
+android-engineer-payments-remote,applied,claude,Kotlin + payments app; remote
+android-entwickler-logistik-berlin,applied,claude,German ad; German B1 is enough
+android-sdk-engineer-remote,rejected,claude,Kotlin SDK work; CI with GitHub Actions
+android-tech-lead-scooters-berlin,rejected,claude,lead role with mentoring and payments
+backend-go-payments-berlin,skipped,claude,backend Go
+customer-support-app-berlin,skipped,claude,support role that mentions the Android team
+data-engineer-python-berlin,skipped,claude,data engineering
+devops-engineer-berlin,skipped,claude,"trap: GitHub Actions and CI/CD, but a DevOps role"
+embedded-c-automotive-berlin,skipped,claude,embedded C
+engineering-manager-mobile-berlin,skipped,claude,"trap: mobile, but people management without coding"
+flutter-developer-berlin,skipped,claude,"trap: mobile apps, but Flutter/Dart"
+java-backend-bank-frankfurt,skipped,claude,Java backend in Frankfurt
+junior-android-berlin,skipped,claude,"trap: Android + Kotlin + Compose, but junior"
+kotlin-backend-spring-berlin,skipped,claude,"trap: Kotlin, but backend Spring Boot"
+lagerlogistik-berlin,skipped,claude,warehouse
+lead-android-healthtech-berlin,applied,claude,lead Android with mentoring; Kotlin + Compose
+ml-engineer-recommendations-berlin,skipped,claude,machine learning
+mobile-qa-automation-berlin,skipped,claude,"trap: UI tests and Espresso, but a QA role"
+pflegefachkraft-berlin,skipped,claude,nursing
+product-designer-mobile-berlin,skipped,claude,"trap: Figma and design systems, but a designer role"
+product-engineer-mobile-web-berlin,interview,claude,Android + React product engineer
+sap-berater-berlin,skipped,claude,SAP consulting
+senior-android-booking-berlin,interview,claude,"best fit: senior Android, Compose migration, Berlin"
+senior-android-ecommerce-remote,rejected,claude,"senior Android, Compose migration; remote"
+senior-android-german-c1-berlin,skipped,claude,"good fit, but requires German C1 (CV: B1)"
+senior-android-munich-onsite,skipped,claude,"good fit, but on site in Munich"
+senior-android-travel-berlin,applied,claude,senior Android with Compose and mentoring
+senior-frontend-react-berlin,skipped,claude,"trap: React + TypeScript, but a web-only senior frontend role"
+senior-ios-swift-berlin,skipped,claude,"trap: senior mobile in Berlin, but iOS/Swift"
+senior-mobile-kmp-berlin,applied,claude,Kotlin Multiplatform with Compose
+senior-mobile-react-native-berlin,applied,claude,React Native with native Android modules in Kotlin
+site-reliability-engineer-remote,skipped,claude,SRE
+staff-android-principal-berlin,skipped,claude,"good fit, but asks for 12+ years (CV: 7)"
+unity-game-developer-berlin,skipped,claude,game development
