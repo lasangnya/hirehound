@@ -1,0 +1,29 @@
+Alex Example
+Senior Android Engineer
+alex@example.com · +49 000 0000000 · Berlin
+
+Summary
+Product-minded mobile engineer with 7+ years of experience building Android
+apps used by millions. 5 years of Kotlin, recently Jetpack Compose and React.
+
+Experience
+Senior Android Engineer, Example Mobility GmbH, Berlin    03/2022 – present
+• Led the migration of the booking flow to Jetpack Compose, cutting crash rate by 40%.
+• Mentored three junior engineers and introduced code review guidelines.
+• Built a design system shared by the Android and web teams.
+
+Android Developer, Sample Apps Ltd, Colombo    2018 – 2022
+• Shipped a payments app with 1M+ downloads using Kotlin and Coroutines.
+• Set up CI/CD with GitHub Actions and automated UI tests.
+
+Education
+BSc Computer Science, University of Example, 2014 – 2018
+
+Skills
+Kotlin, Jetpack Compose, Coroutines, React, TypeScript, Git, GitHub Actions, Figma
+
+Languages
+English (fluent), German (B1), Sinhala (native)
+
+Certifications
+Associate Android Developer (Google)
