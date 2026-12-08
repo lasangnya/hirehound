@@ -34,7 +34,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Labelled set from data/applications.csv (gitignored) + synthetic sample set committed — real set lives in data/evals/real (same format as the synthetic one); labels drafted by Claude, checked by Lasan
 - [x] Matching eval (precision at 10) and a baseline score — synthetic: 0.90 search only, 1.00 with reranker; replayed from a committed cache
 - [x] GitHub Action that fails below the baseline — `evals.matching --check` in the CI evals job, scores on the run's summary page
-- [ ] Milestone: eval score in the README
+- [x] Milestone: eval score in the README — a test keeps the README table equal to baseline.json
 
 ## Phase 5: Apply agent
 - [ ] Agent loop with tools: get_job, get_profile, tailor_cv, draft_cover_letter, save_application (learn: agent loops, state, resume)

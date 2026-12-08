@@ -4,7 +4,7 @@
 
 Open-source job copilot. It finds fresh job ads, explains why each one fits your CV (with quotes from the ad), shows your skill gaps, and helps you apply with a tailored CV and cover letter, only with your approval.
 
-> **Status:** early development. It fetches fresh jobs from the Bundesagentur für Arbeit and parses your CV; matching and the web app come next. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
+> **Status:** early development. It fetches jobs from the Bundesagentur für Arbeit, clips ads from any page, ranks them against your CV with quoted reasons, and measures that ranking with evals in CI. The apply agent comes next. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
 
 ## What it will do
 
@@ -13,6 +13,22 @@ Open-source job copilot. It finds fresh job ads, explains why each one fits your
 - Show skill gaps across your best matches
 - Draft a tailored CV and cover letter that use only facts from your CV, and log the application after you approve it
 - Run locally with Docker Compose, with a free local model (Ollama) or your own API key
+
+## Evals
+
+Matching is measured, not just tested. Every pull request runs the matching eval and fails if a score drops below the baseline.
+
+| Eval set | Metric | Search only | With LLM reranker |
+|---|---|---|---|
+| Synthetic (38 ads, 12 picks) | Precision at 10 | 0.90 | 1.00 |
+
+- **Precision at 10:** of the top 10 jobs shown, the share the candidate would apply to. The feed shows 10 jobs, so every wrong one costs reading time and a paid verdict.
+- **Synthetic set:** a fictional senior Android engineer and 38 made-up ads, labelled by hand. Most of the 26 skips are traps that share words with the CV but are the wrong job (Kotlin backend, Android platform C++, junior Android, iOS, React web-only, QA). Three good fits break a hard filter (German C1, on site in Munich, 12+ years) and must be hidden.
+- **The reranker earns its call:** search alone lets the junior Android trap reach #7; the reranker moves it out. 1.00 is the ceiling, so the reranked score now guards against regressions; the set will need harder traps to show further gains.
+- **No API key in CI:** model answers were recorded once and are replayed, so the eval is free and gives the same result every run. A changed prompt or ad makes the replay fail until it's re-recorded.
+- **Your own set:** `packages/evals` can snapshot your jobs and CV into `data/` (never committed) and score matching against your own labels.
+
+Details: [packages/evals](packages/evals/README.md).
 
 ## Stack
 
