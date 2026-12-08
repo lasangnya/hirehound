@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Hirehound clip",
+  "version": "0.1.0",
+  "description": "Save the job ad you're reading to your Hirehound and see how well it fits your CV.",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_title": "Clip this job to Hirehound",
+    "default_popup": "popup.html"
+  },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*"]
+}

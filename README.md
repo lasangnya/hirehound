@@ -41,7 +41,7 @@ cp .env.example .env              # then change the password, search terms and L
 docker compose up -d --build      # database, migrations, API, job worker and web app
 ```
 
-- Web app: http://localhost:3000. "Find matches" streams your best jobs, each fit verdict filling in as it's ready, sorted by fit. It costs a little per run (about $0.015 for 10 new verdicts; verdicts already computed are reused). Click a job for its detail page: the full ad with the verdict's quotes marked (what you match, what's missing) and the verdict next to it. **Skill gaps** (`/gaps`) counts what your 20 best-fitting jobs ask for that your CV doesn't show, most wanted first, each with the ads' own words.
+- Web app: http://localhost:3000. "Find matches" streams your best jobs, each fit verdict filling in as it's ready, sorted by fit. It costs a little per run (about $0.015 for 10 new verdicts; verdicts already computed are reused). Click a job for its detail page: the full ad with the verdict's quotes marked (what you match, what's missing) and the verdict next to it. **Skill gaps** (`/gaps`) counts what your 20 best-fitting jobs ask for that your CV doesn't show, most wanted first, each with the ads' own words. The **clip extension** (`apps/extension`, see its README) saves the job ad you're reading, on LinkedIn or any careers page, and shows its fit.
 
 - API: http://localhost:8000/docs. Every endpoint except `/health` needs `Authorization: Bearer <HIREHOUND_API_TOKEN>` (set it in `.env`).
 - Matches for your CV, streamed as they're ready: `curl -N -H "Authorization: Bearer $TOKEN" localhost:8000/matches`

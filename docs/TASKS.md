@@ -27,7 +27,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] apps/web with Next.js, Tailwind, shadcn/ui; job feed sorted by fit (learn: App Router)
 - [x] Job detail with highlighted matching lines and a streaming verdict
 - [x] Skill-gap view across top matches
-- [ ] Clip extension: save the job being viewed, show its fit score (learn: Manifest V3)
+- [x] Clip extension: save the job being viewed, show its fit score (learn: Manifest V3)
 - [ ] Milestone: clip a LinkedIn job and see its fit
 
 ## Phase 4: Evals
