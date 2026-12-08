@@ -224,3 +224,9 @@ One short entry per task: what I learned, what I decided and why.
 - **Details:** a set with no baseline is an error, not a pass, so a renamed set can't skip the gate; scores are compared after `round(…, 4)` because 0.1 × 9 isn't exactly 0.9 in floating point; `--check` with `--write-baseline` is refused (it would always pass). The scores go to `$GITHUB_STEP_SUMMARY`, a Markdown file GitHub shows on the run's page.
 - **Async gotcha:** ruff's ASYNC230 flagged writing that file inside `async def main` (blocking I/O stalls the event loop). Fix: `main` is a plain function that calls `asyncio.run(run_eval(...))` for the async work and does its printing and file writing outside the loop.
 - **Checked:** with the search baseline raised to 0.95 the command printed FAIL, wrote the ❌ row to the summary and exited 1; at the real baseline it exits 0.
+
+## Phase 4 milestone: eval score in the README (2026-12-08)
+
+- **README "Evals" section:** the synthetic set's precision at 10 (0.90 search only, 1.00 reranked), what the metric means for this app (the feed shows 10 jobs; each wrong one costs reading time and a paid verdict), how the set is built, and its limit: 1.00 is the ceiling, so it guards against regressions but can't show gains until the set gets harder traps.
+- **A number in a README goes stale:** a test checks that the README's table row equals `baseline.json`, so raising the baseline means updating the README in the same PR. Cheaper than generating the README, and the README stays hand-written.
+- **Phase 4 done.** Open from it: the real set scores 0.10 because the CV lists no German, so `HIREHOUND_MATCH_GERMAN_LEVEL` needs setting; two filter bugs (an English level next to "German" read as the German level; years counted from all CV dates); the synthetic set needs harder traps.

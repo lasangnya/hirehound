@@ -92,3 +92,15 @@ def test_job_summary_marks_failures(tmp_path: Path) -> None:
     summary = job_summary(report, compare_with_baseline(report, path))
     assert "| search_precision_at_10 | 0.80 | 0.90 | ❌ |" in summary
     assert "| reranked_precision_at_10 | 1.00 | – | ✅ |" in summary
+
+
+def test_readme_shows_the_baseline_scores() -> None:
+    """The README's eval table must match baseline.json: raising the baseline
+    without updating the README (or the other way round) fails here."""
+    readme = (SYNTHETIC.parents[3] / "README.md").read_text()
+    scores = json.loads((SYNTHETIC.parents[1] / "baseline.json").read_text())["synthetic"]
+    row = (
+        f"| Synthetic (38 ads, 12 picks) | Precision at 10 | "
+        f"{scores['search_precision_at_10']:.2f} | {scores['reranked_precision_at_10']:.2f} |"
+    )
+    assert row in readme
