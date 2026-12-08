@@ -48,7 +48,18 @@ class Settings(BaseSettings):
     llm_timeout_s: float = Field(default=60, gt=0)
     llm_max_output_tokens: int = Field(default=4096, gt=0)
 
-    @field_validator("openai_api_key", "openai_base_url", "llm_fallback_model", mode="before")
+    # --- Job search (see api/sources)
+    jobs_search_terms: list[str] = ["Full Stack AI Engineer"]  # env: JSON list
+    jobs_location: str | None = None  # None: all of Germany
+    jobs_radius_km: int = Field(default=50, ge=0, le=200)  # only used with a location
+    jobs_posted_within_days: int = Field(default=1, ge=0, le=100)
+    jobs_max_per_term: int = Field(default=100, ge=1, le=1000)  # caps detail requests
+    # English ads are preferred, not required: German ones are kept unless this is true
+    jobs_english_only: bool = False
+
+    @field_validator(
+        "openai_api_key", "openai_base_url", "llm_fallback_model", "jobs_location", mode="before"
+    )
     @classmethod
     def empty_means_unset(cls, value: object) -> object:
         """`HIREHOUND_OPENAI_API_KEY=` (empty, as in .env.example) means "not set"."""
