@@ -4,7 +4,7 @@
 
 Open-source job copilot. It finds fresh job ads, explains why each one fits your CV (with quotes from the ad), shows your skill gaps, and helps you apply with a tailored CV and cover letter, only with your approval.
 
-> **Status:** early development. Nothing runs yet. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
+> **Status:** early development. It fetches fresh jobs from the Bundesagentur für Arbeit and parses your CV; matching and the web app come next. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
 
 ## What it will do
 
@@ -32,14 +32,26 @@ docs            Spec, task list, learnings
 
 See [docs/SPEC.md](docs/SPEC.md) for the full design.
 
-## Run locally (so far)
+## Run locally
 
-Needs Docker and [uv](https://docs.astral.sh/uv/).
+Needs Docker.
 
 ```bash
-cp .env.example .env          # then change the passwords
-docker compose up -d          # Postgres 16 + pgvector on localhost:5432
-cd apps/api && uv run fastapi dev src/api/main.py   # http://localhost:8000/docs
+cp .env.example .env              # then change the password, search terms and LLM key
+docker compose up -d --build      # database, migrations, API and the job worker
+```
+
+- API: http://localhost:8000/docs
+- The worker fetches jobs right away, then every day at 07:00 (Berlin). Watch it with `docker compose logs -f worker`.
+- What to search for is set in `.env` (`HIREHOUND_JOBS_*`).
+- Optional local LLM: `docker compose --profile ollama up -d` (on a Mac, the native Ollama app is faster).
+
+Import your CV (keep it in `data/`, which is never committed). For development work on the API you also need [uv](https://docs.astral.sh/uv/):
+
+```bash
+cd apps/api
+uv run python -m api.cv.import_cv ../../data/cv.pdf --dry-run   # check the result first
+uv run fastapi dev src/api/main.py                              # API with auto-reload
 ```
 
 ## Privacy

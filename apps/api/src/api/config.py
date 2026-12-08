@@ -3,10 +3,12 @@
 Local and cloud differ only in their environment, never in code.
 """
 
+from datetime import time
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -56,6 +58,10 @@ class Settings(BaseSettings):
     jobs_max_per_term: int = Field(default=100, ge=1, le=1000)  # caps detail requests
     # English ads are preferred, not required: German ones are kept unless this is true
     jobs_english_only: bool = False
+    # Local worker schedule (Docker Compose). In the cloud, Cloud Scheduler decides.
+    jobs_fetch_at: time = time(7, 0)  # daily, in jobs_timezone
+    jobs_timezone: str = "Europe/Berlin"
+    jobs_fetch_on_start: bool = True  # also fetch right away when the worker starts
 
     @field_validator(
         "openai_api_key", "openai_base_url", "llm_fallback_model", "jobs_location", mode="before"
@@ -64,6 +70,15 @@ class Settings(BaseSettings):
     def empty_means_unset(cls, value: object) -> object:
         """`HIREHOUND_OPENAI_API_KEY=` (empty, as in .env.example) means "not set"."""
         return None if value == "" else value
+
+    @field_validator("jobs_timezone")
+    @classmethod
+    def known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError:  # a KeyError: pydantic only reports ValueErrors
+            raise ValueError(f"unknown timezone {value!r}, use e.g. 'Europe/Berlin'") from None
+        return value
 
 
 @lru_cache

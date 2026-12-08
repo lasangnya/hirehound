@@ -13,7 +13,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] LLM layer: one interface for Ollama + one API provider, Pydantic-validated output, retries, fallback, token/cost/latency logging (learn: structured output, tool calling) — tool calling is built with the apply agent in Phase 5
 - [x] CV parser: CV into structured skills and experience
 - [x] Bundesagentur API connector and common job schema
-- [ ] Milestone: `docker compose up`, real jobs in the database
+- [x] Milestone: `docker compose up`, real jobs in the database
 
 ## Phase 2: Matching with RAG
 - [ ] Chunk job ads by section, embed, add vector and full-text indexes (learn: embeddings, pgvector)

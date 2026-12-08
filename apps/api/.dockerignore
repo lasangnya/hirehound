@@ -1,0 +1,9 @@
+# Keep the build context small and free of secrets and local state
+.venv
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+tests
+*.env
+.env*
