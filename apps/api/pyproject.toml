@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi[standard]>=0.165.2",
+    "httpx2>=2.18.1",
     "openai>=3.66.0",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",

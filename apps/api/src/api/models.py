@@ -44,6 +44,12 @@ class RemoteType(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    OK = "ok"  # finished; some jobs may still have failed (see `failed`)
+    ERROR = "error"  # the run itself broke off
+
+
 class LlmCallStatus(StrEnum):
     OK = "ok"
     ERROR = "error"
@@ -165,3 +171,25 @@ class LlmCallPayload(Base):
     )
     request: Mapped[dict[str, Any]] = mapped_column(JSONB)  # messages + parameters
     response: Mapped[str | None] = mapped_column(Text)  # None if the call failed
+
+
+class IngestRun(Base):
+    """One fetch from one source: what came in, what was new, what failed."""
+
+    __tablename__ = "ingest_runs"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source: Mapped[JobSource] = mapped_column(text_enum(JobSource))
+    status: Mapped[RunStatus] = mapped_column(text_enum(RunStatus))
+    query: Mapped[dict[str, Any]] = mapped_column(JSONB)  # search terms, location, days
+    fetched: Mapped[int] = mapped_column(server_default=text("0"))  # ads seen at the source
+    new: Mapped[int] = mapped_column(server_default=text("0"))
+    updated: Mapped[int] = mapped_column(server_default=text("0"))
+    unchanged: Mapped[int] = mapped_column(server_default=text("0"))  # stored, not changed
+    skipped: Mapped[int] = mapped_column(server_default=text("0"))  # filtered out
+    failed: Mapped[int] = mapped_column(server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
