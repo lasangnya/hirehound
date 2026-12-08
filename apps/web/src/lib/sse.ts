@@ -48,3 +48,14 @@ function parseBlock(block: string): SseMessage | null {
   }
   return data.length ? { event, data: data.join("\n") } : null;
 }
+
+/** The messages of an SSE response body, as they arrive. */
+export async function* readSse(body: ReadableStream<BufferSource>): AsyncGenerator<SseMessage> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  const parser = new SseParser();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    yield* parser.push(value);
+  }
+}

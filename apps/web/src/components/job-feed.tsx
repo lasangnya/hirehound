@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { feedReducer, initialFeed } from "@/lib/feed";
-import { SseParser } from "@/lib/sse";
+import { readSse } from "@/lib/sse";
 import type { MatchEvent } from "@/lib/types";
 
 const EVENTS = new Set(["job", "filtered", "verdict", "verdict_failed", "done", "error"]);
@@ -35,16 +35,10 @@ export function JobFeed() {
         dispatch({ type: "fail", message: body?.detail ?? `request failed (${response.status})` });
         return;
       }
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      const parser = new SseParser();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        for (const message of parser.push(value)) {
-          if (!EVENTS.has(message.event)) continue; // unknown event: ignore, don't crash
-          const event = { event: message.event, data: JSON.parse(message.data) } as MatchEvent;
-          dispatch({ type: "event", event });
-        }
+      for await (const message of readSse(response.body)) {
+        if (!EVENTS.has(message.event)) continue; // unknown event: ignore, don't crash
+        const event = { event: message.event, data: JSON.parse(message.data) } as MatchEvent;
+        dispatch({ type: "event", event });
       }
     } catch {
       if (!abort.signal.aborted) dispatch({ type: "fail", message: "lost the connection" });

@@ -1,4 +1,11 @@
-from api.matching.chunking import MAX_CHARS, Chunk, chunk_ad, classify, embedding_text
+from api.matching.chunking import (
+    MAX_CHARS,
+    Chunk,
+    chunk_ad,
+    classify,
+    embedding_text,
+    is_contact_line,
+)
 from api.models import ChunkSection as S
 
 ENGLISH_AD = """\
@@ -119,3 +126,24 @@ def test_embedding_text_adds_title_and_heading() -> None:
     assert embedding_text(Chunk(S.OVERVIEW, None, "AI Engineer\nX"), "AI Engineer") == (
         "AI Engineer\nX"
     )
+
+
+def test_contact_lines_without_a_heading_are_dropped() -> None:
+    ad = (
+        "Your Profile\n- 3+ years of Python\n"
+        "Questions? Write to jobs@example.com\n"
+        "Erika Beispiel, Tel. 030 1234567\n"
+        "- Mobile +49 171 2345678\n"
+    )
+    chunks = chunk_ad("Dev", "ACME", "Berlin", ad)
+    assert [c.content for c in chunks[1:]] == ["- 3+ years of Python"]
+
+
+def test_salaries_dates_and_years_are_not_phone_numbers() -> None:
+    for line in [
+        "Salary: 60000 - 65000 EUR per year",
+        "Start: 01.01.2027 or later",
+        "Gehalt 55.000 - 70.000 €",
+        "Experience from 2019 - 2024 with C++ 17",
+    ]:
+        assert not is_contact_line(line), line

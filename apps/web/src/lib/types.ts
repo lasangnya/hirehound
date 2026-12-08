@@ -78,3 +78,70 @@ export type MatchEvent =
   | { event: "verdict_failed"; data: { job_id: string; error: string } }
   | { event: "done"; data: Done }
   | { event: "error"; data: { message: string } };
+
+/** GET /jobs/{id} and the /jobs/{id}/verdict events. Mirrors
+ * apps/api/src/api/routes/jobs.py: change both together. */
+
+export interface Block {
+  kind: "heading" | "bullet" | "text";
+  start: number; // offsets into JobDetail.text; end is exclusive
+  end: number;
+}
+
+export interface JobDetail {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  source: string;
+  language: string | null;
+  remote: "remote" | "hybrid" | "on_site" | "unknown";
+  posted_at: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string | null;
+  text: string; // plain text, never HTML
+  blocks: Block[];
+}
+
+/** Where one verdict item's ad quote is in JobDetail.text. */
+export interface Highlight {
+  start: number;
+  end: number;
+  kind: "matched" | "missing";
+  index: number; // position in verdict.matched or verdict.missing
+  importance: "must" | "nice" | null;
+}
+
+export type JobVerdictEvent =
+  | { event: "status"; data: { message: string } }
+  | { event: "verdict"; data: { verdict: Verdict; highlights: Highlight[] } }
+  | { event: "done"; data: { cost_usd: string } }
+  | { event: "error"; data: { message: string } };
+
+/** GET /skill-gaps. Mirrors apps/api/src/api/routes/gaps.py: change both together. */
+
+export interface GapJob {
+  job_id: string;
+  title: string;
+  company: string;
+  score: number;
+  requirement: string;
+  ad_quote: string;
+  importance: "must" | "nice";
+}
+
+export interface SkillGap {
+  skill: string;
+  must: number; // jobs where it's a must-have
+  nice: number; // jobs where it's only nice to have
+  unlocks: number; // jobs where it's the only missing must-have
+  jobs: GapJob[];
+}
+
+export interface GapReport {
+  jobs: number; // verdicts looked at; 0 means "run the matching first"
+  gaps: SkillGap[];
+  cost_usd: string; // merging skill names seen for the first time; usually "0"
+}

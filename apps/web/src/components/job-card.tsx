@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,14 +13,18 @@ export function JobCard({ job, failed }: { job: Job; failed?: string }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <a href={job.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+          <Link href={`/jobs/${job.job_id}`} className="hover:underline">
             {job.title}
-          </a>
+          </Link>
         </CardTitle>
         <CardDescription>
           {job.company}
           {places && ` · ${places}`}
           {job.language && ` · ${job.language.toUpperCase()}`}
+          {" · "}
+          <a href={job.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+            Original ad ↗
+          </a>
         </CardDescription>
         <CardAction>
           <FitBadge job={job} failed={failed} />

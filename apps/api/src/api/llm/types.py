@@ -22,6 +22,7 @@ class Purpose(StrEnum):
     EMBED_JOB = "embed_job"  # job ad sections, for search
     EMBED_QUERY = "embed_query"  # CV skills and experience, to search with
     RERANK = "rerank"  # score the top search candidates against the CV
+    SKILL_NAMES = "skill_names"  # merge names of the same skill, for skill gaps
     TRY_IT = "try_it"
 
     @property

@@ -17,16 +17,15 @@ from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import require_token
 from api.config import Settings, get_settings
 from api.db import get_session
-from api.llm import LlmClient, LlmError, build_llm_client
+from api.llm import LlmClient, LlmError
 from api.matching.filters import Rule
 from api.matching.search import FilteredJob, JobMatch, filters_from_settings
 from api.matching.verdict import (
@@ -39,22 +38,9 @@ from api.matching.verdict import (
     stream_matches,
 )
 from api.models import ChunkSection, Match, Profile
+from api.routes.deps import active_profile, get_llm
 
 router = APIRouter(dependencies=[Depends(require_token)])
-
-
-def get_llm(settings: Annotated[Settings, Depends(get_settings)]) -> LlmClient:
-    return build_llm_client(settings)
-
-
-async def active_profile(session: Annotated[AsyncSession, Depends(get_session)]) -> Profile:
-    """Resolved before streaming starts, so a missing CV is a normal 409."""
-    profile = await session.scalar(select(Profile).where(Profile.is_active))
-    if profile is None or profile.parsed is None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "no active CV: import one first (python -m api.cv.import_cv)"
-        )
-    return profile
 
 
 # --- Event payloads (the API's contract with the web app)
