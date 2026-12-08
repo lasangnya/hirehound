@@ -259,3 +259,29 @@ class JobChunk(Base):
         ),
     )
     created_at: Mapped[datetime] = created_at()
+
+
+class Match(Base):
+    """The LLM fit verdict for one job against one CV version (profile).
+
+    Cached: computed once per (job, profile), again only when the ad changes
+    (jobs.updated_at > computed_at) or a new CV is imported (new profile).
+    """
+
+    __tablename__ = "matches"
+    __table_args__ = (
+        UniqueConstraint("job_id", "profile_id"),
+        Index("ix_matches_profile_id_score", "profile_id", text("score DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    score: Mapped[int]  # 0-100
+    verdict: Mapped[dict[str, Any]] = mapped_column(JSONB)  # FitVerdict, quote-checked
+    dropped: Mapped[list[str]] = mapped_column(JSONB)  # items whose quotes weren't found
+    model: Mapped[str] = mapped_column(String(128))
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 6))
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
