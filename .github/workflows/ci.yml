@@ -120,6 +120,12 @@ jobs:
       - name: Tests (pytest)
         run: uv run pytest
 
+      # The quality gate: precision at 10 on the synthetic set, replayed from
+      # sets/synthetic/replay.json (no key, $0). Fails the PR below baseline.json;
+      # the scores also show on the run's summary page.
+      - name: Matching eval (fails below the baseline)
+        run: uv run python -m evals.matching --check
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: ubuntu-latest

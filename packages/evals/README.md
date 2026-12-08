@@ -39,6 +39,7 @@ uv run python -m evals.matching                    # synthetic set, replayed: no
 uv run python -m evals.matching --record           # real models; updates sets/synthetic/replay.json
 uv run python -m evals.matching ../../data/evals/real --record
 uv run python -m evals.matching --write-baseline   # save the scores to baseline.json
+uv run python -m evals.matching --check            # exit 1 below baseline.json (CI runs this)
 ```
 
 Builds a fresh `<db>_eval` database, loads the ads through the app's own
@@ -48,6 +49,11 @@ the reranker. Score: precision at 10 (picks in the top 10, divided by 10).
 LLM answers come from `replay.json` next to the set: recorded once with a key,
 then replayed (CI has no key). Changing a prompt, an ad, the CV or a model
 makes replay fail with "re-record": run `--record` locally and commit the file.
+
+**Baseline:** `baseline.json` holds the scores a PR must not go below. CI runs
+`--check` on every PR. A drop fails the build; a gain passes with a hint to
+raise the baseline (`--write-baseline`, then commit it), so the gain is kept.
+Replay is deterministic, so there is no tolerance: any drop is a real change.
 
 `export_real` keeps existing ads and never touches `labels.csv`: label new
 jobs there. `labelled_by` is `claude` for draft labels and `user` once you've
