@@ -22,7 +22,7 @@ from api.llm.errors import (
     RefusalError,
     TransientLlmError,
 )
-from api.llm.types import Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse
 
 
 class OpenAIProvider:
@@ -91,6 +91,22 @@ class OpenAIProvider:
 
     def _translate(self, error: openai.OpenAIError) -> LlmError:
         return translate_error(error)
+
+    async def embed(
+        self, *, model: str, texts: Sequence[str], timeout_s: float
+    ) -> EmbeddingResponse:
+        try:
+            response = await self._client.embeddings.create(
+                model=model, input=list(texts), timeout=timeout_s
+            )
+        except openai.OpenAIError as error:
+            raise self._translate(error) from error
+        # The API may return items out of order; `index` says which text each is for
+        ordered = sorted(response.data, key=lambda item: item.index)
+        return EmbeddingResponse(
+            vectors=[item.embedding for item in ordered],
+            input_tokens=response.usage.prompt_tokens,
+        )
 
 
 def translate_error(error: openai.OpenAIError) -> LlmError:

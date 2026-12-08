@@ -16,11 +16,11 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Milestone: `docker compose up`, real jobs in the database
 
 ## Phase 2: Matching with RAG
-- [ ] Chunk job ads by section, embed, add vector and full-text indexes (learn: embeddings, pgvector)
-- [ ] Hybrid search + rank fusion + reranker
-- [ ] Fit verdict: score, matched and missing skills, each with a quote from the ad
-- [ ] Hard filters: German required, years, location
-- [ ] Matches endpoint with SSE streaming
+- [x] Chunk job ads by section, embed, add vector and full-text indexes (learn: embeddings, pgvector)
+- [x] Hybrid search + rank fusion + reranker
+- [x] Fit verdict: score, matched and missing skills, each with a quote from the ad
+- [x] Hard filters: German required, years, location
+- [x] Matches endpoint with SSE streaming
 - [ ] Milestone: top 10 jobs with reasons and quotes
 
 ## Phase 3: Web app and clip extension

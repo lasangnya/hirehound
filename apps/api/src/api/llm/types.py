@@ -19,6 +19,9 @@ class Purpose(StrEnum):
     FIT_VERDICT = "fit_verdict"
     CV_TAILOR = "cv_tailor"
     COVER_LETTER = "cover_letter"
+    EMBED_JOB = "embed_job"  # job ad sections, for search
+    EMBED_QUERY = "embed_query"  # CV skills and experience, to search with
+    RERANK = "rerank"  # score the top search candidates against the CV
     TRY_IT = "try_it"
 
     @property
@@ -41,6 +44,21 @@ class ProviderResponse(BaseModel):
     input_tokens: int
     cached_input_tokens: int = 0  # part of input_tokens, billed cheaper
     output_tokens: int
+
+
+class EmbeddingResponse(BaseModel):
+    """What a provider returns for one embeddings call: one vector per text, in order."""
+
+    vectors: list[list[float]]
+    input_tokens: int
+
+
+class EmbedResult(BaseModel):
+    vectors: list[list[float]]
+    model: str
+    input_tokens: int
+    cost_usd: Decimal
+    latency_ms: int
 
 
 class LlmResult[T](BaseModel):

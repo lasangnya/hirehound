@@ -41,7 +41,8 @@ cp .env.example .env              # then change the password, search terms and L
 docker compose up -d --build      # database, migrations, API and the job worker
 ```
 
-- API: http://localhost:8000/docs
+- API: http://localhost:8000/docs. Every endpoint except `/health` needs `Authorization: Bearer <HIREHOUND_API_TOKEN>` (set it in `.env`).
+- Matches for your CV, streamed as they're ready: `curl -N -H "Authorization: Bearer $TOKEN" localhost:8000/matches`
 - The worker fetches jobs right away, then every day at 07:00 (Berlin). Watch it with `docker compose logs -f worker`.
 - What to search for is set in `.env` (`HIREHOUND_JOBS_*`).
 - Optional local LLM: `docker compose --profile ollama up -d` (on a Mac, the native Ollama app is faster).

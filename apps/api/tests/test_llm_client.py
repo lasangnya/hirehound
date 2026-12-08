@@ -19,7 +19,7 @@ from api.llm import (
 from api.llm.call_log import CallRecord
 from api.llm.client import build_providers
 from api.llm.pricing import UnknownModelPriceError
-from api.llm.types import ProviderResponse
+from api.llm.types import EmbeddingResponse, ProviderResponse
 from api.models import LlmCallStatus
 
 SMALL, STRONG, FALLBACK = "gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra"
@@ -53,6 +53,19 @@ class FakeProvider:
         if isinstance(step, Exception):
             raise step
         return ProviderResponse(text=step, input_tokens=1000, output_tokens=100)
+
+    async def embed(
+        self, *, model: str, texts: Sequence[str], timeout_s: float
+    ) -> EmbeddingResponse:
+        """Pops the script too: an exception is raised, anything else means
+        "answer with one small vector per text"."""
+        self.calls.append((model, [Message(role="user", content=t) for t in texts]))
+        step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return EmbeddingResponse(
+            vectors=[[float(len(t)), 1.0] for t in texts], input_tokens=10 * len(texts)
+        )
 
 
 class MemoryCallLog:
@@ -239,6 +252,8 @@ def test_all_local_models_need_no_openai_key() -> None:
             llm_small_model="ollama/qwen3:8b",
             llm_strong_model="ollama/qwen3:32b",
             llm_fallback_model=None,
+            # Embeddings too (a real setup would also need a matching vector size)
+            llm_embedding_model="ollama/nomic-embed-text",
         )
     )
     assert list(providers) == ["ollama"]
@@ -249,3 +264,60 @@ def test_any_openai_model_needs_the_key() -> None:
         build_providers(
             settings(openai_api_key=None, llm_small_model="ollama/qwen3:8b")  # strong is OpenAI
         )
+
+
+def embed_client(
+    provider: FakeProvider, budget: Decimal = Decimal("5")
+) -> tuple[LlmClient, MemoryCallLog]:
+    client, log, _ = make_client(
+        provider, embedding_model="text-embedding-3-small", monthly_budget_usd=budget
+    )
+    return client, log
+
+
+async def test_embed_returns_one_vector_per_text_and_logs_the_cost() -> None:
+    client, log = embed_client(FakeProvider("ok"))
+
+    result = await client.embed(Purpose.EMBED_JOB, ["Python", "Kotlin and Compose"])
+
+    assert result.vectors == [[6.0, 1.0], [18.0, 1.0]]  # the fake: [len(text), 1]
+    assert result.input_tokens == 20
+    assert result.cost_usd == Decimal("0.000000")  # 20 tokens at $0.02 per 1M rounds to 0
+    [record] = log.records
+    assert (record.purpose, record.status, record.input_tokens) == ("embed_job", "ok", 20)
+    assert record.request == {"model": "text-embedding-3-small", "texts": 2, "chars": 24}
+    assert record.response is None  # vectors aren't stored as payload
+
+
+async def test_embed_retries_but_never_falls_back() -> None:
+    provider = FakeProvider(*[TransientLlmError("503")] * 3)
+    client, log = embed_client(provider)
+
+    with pytest.raises(TransientLlmError):
+        await client.embed(Purpose.EMBED_JOB, ["Python"])
+    # 1 try + 2 retries, all on the embedding model: another model's vectors
+    # wouldn't be comparable with the stored ones
+    assert [model for model, _ in provider.calls] == ["text-embedding-3-small"] * 3
+    assert len(log.records) == 3
+
+
+async def test_embed_nothing_makes_no_call() -> None:
+    provider = FakeProvider()
+    client, _ = embed_client(provider)
+
+    assert (await client.embed(Purpose.EMBED_JOB, [])).vectors == []
+    assert provider.calls == []
+
+
+async def test_embed_without_an_embedding_model_is_a_config_error() -> None:
+    client, _, _ = make_client(FakeProvider())
+
+    with pytest.raises(ConfigLlmError, match="HIREHOUND_LLM_EMBEDDING_MODEL"):
+        await client.embed(Purpose.EMBED_JOB, ["Python"])
+
+
+async def test_embed_checks_the_budget() -> None:
+    client, _ = embed_client(FakeProvider("ok"), budget=Decimal("0"))
+
+    with pytest.raises(BudgetExceededError):
+        await client.embed(Purpose.EMBED_JOB, ["Python"])

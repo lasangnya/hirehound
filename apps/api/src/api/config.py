@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Required, no default: fail at startup if missing. SecretStr hides the
     # password in logs and reprs; call .get_secret_value() to use it.
     database_url: SecretStr
+    # Bearer token for every endpoint except /health (single user). Required: the
+    # API refuses requests (503) until it's set. Make one: openssl rand -hex 32
+    api_token: SecretStr | None = None
     # Save full LLM prompts/responses (they contain CV text). On locally for
     # debugging and evals; keep off in the cloud.
     llm_store_payloads: bool = False
@@ -45,6 +48,9 @@ class Settings(BaseSettings):
     llm_small_model: str = "gpt-6-luna"  # extraction, scoring
     llm_strong_model: str = "gpt-6.2-sol"  # letters, tailored CVs
     llm_fallback_model: str | None = "gpt-6.1-terra"  # when the main model keeps failing
+    # Fixed: the database column has this model's vector size (api/models.py,
+    # EMBEDDING_DIMENSIONS). Changing it means a migration and re-embedding.
+    llm_embedding_model: str = "text-embedding-3-small"
     llm_monthly_budget_usd: Decimal = Field(default=Decimal("5"), ge=0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_timeout_s: float = Field(default=60, gt=0)
@@ -63,13 +69,33 @@ class Settings(BaseSettings):
     jobs_timezone: str = "Europe/Berlin"
     jobs_fetch_on_start: bool = True  # also fetch right away when the worker starts
 
+    # --- Hard filters before any LLM call (see api/matching/filters.py)
+    match_locations: list[str] = []  # env: JSON list, e.g. ["Berlin", "München"]; empty: anywhere
+    match_remote_ok: bool = True  # remote jobs pass the location filter
+    match_years_tolerance: int = Field(default=2, ge=0, le=10)  # stretch roles stay in
+    # Your German level (CEFR, e.g. "B1") if the CV doesn't say; overrides the CV
+    match_german_level: str | None = None
+
     @field_validator(
-        "openai_api_key", "openai_base_url", "llm_fallback_model", "jobs_location", mode="before"
+        "api_token",
+        "openai_api_key",
+        "openai_base_url",
+        "llm_fallback_model",
+        "jobs_location",
+        "match_german_level",
+        mode="before",
     )
     @classmethod
     def empty_means_unset(cls, value: object) -> object:
         """`HIREHOUND_OPENAI_API_KEY=` (empty, as in .env.example) means "not set"."""
         return None if value == "" else value
+
+    @field_validator("match_german_level")
+    @classmethod
+    def cefr_level(cls, value: str | None) -> str | None:
+        if value is not None and value.upper() not in ("A1", "A2", "B1", "B2", "C1", "C2"):
+            raise ValueError(f"German level {value!r} isn't a CEFR level (A1 to C2)")
+        return value.upper() if value else None
 
     @field_validator("jobs_timezone")
     @classmethod

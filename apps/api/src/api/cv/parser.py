@@ -5,11 +5,11 @@ evidence isn't in the CV, or a bullet the model reworded, is dropped (and
 reported), so later steps (matching, letters) only build on what the CV says.
 """
 
-import re
 from dataclasses import dataclass, field
 
 from api.cv.schema import ParsedCv
 from api.llm import LlmClient, LlmResult, Message, Purpose
+from api.quotes import QuoteSource
 
 SYSTEM_PROMPT = """\
 You extract structured data from the CV of the user of a job-search tool.
@@ -40,12 +40,11 @@ async def parse_cv(llm: LlmClient, cv_text: str) -> ParseOutcome:
 
 def keep_verified(parsed: ParsedCv, cv_text: str) -> tuple[ParsedCv, list[str]]:
     """A copy of `parsed` without the quotes that aren't in `cv_text`."""
-    haystack = _normalize(cv_text)
+    source = QuoteSource(cv_text)
     dropped: list[str] = []
 
     def found(quote: str, what: str) -> bool:
-        needle = _normalize(quote)
-        if needle and needle in haystack:
+        if source.contains(quote):
             return True
         dropped.append(f"{what}: {quote!r}")
         return False
@@ -56,9 +55,3 @@ def keep_verified(parsed: ParsedCv, cv_text: str) -> tuple[ParsedCv, list[str]]:
         where = f"highlight at {job.company}"
         job.highlights = [h for h in job.highlights if found(h, where)]
     return cv, dropped
-
-
-def _normalize(text: str) -> str:
-    """Letters and digits only, lowercased. PDF text breaks lines, hyphenates
-    words and swaps bullets or quote marks; none of that should fail a quote."""
-    return re.sub(r"[\W_]+", "", text.casefold())

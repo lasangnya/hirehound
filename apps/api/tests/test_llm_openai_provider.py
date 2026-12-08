@@ -122,3 +122,25 @@ async def test_refusal_raises() -> None:
 async def test_cut_off_output_raises() -> None:
     with pytest.raises(PermanentLlmError, match="cut off"):
         await call(provider_returning(200, completion('{"skills": ["Py', finish_reason="length")))
+
+
+async def test_embed_keeps_the_order_of_the_texts() -> None:
+    seen: list[httpx2.Request] = []
+    body = {
+        "object": "list",
+        "model": "text-embedding-3-small",
+        # Out of order on purpose: `index` says which text a vector belongs to
+        "data": [
+            {"object": "embedding", "index": 1, "embedding": [0.0, 1.0]},
+            {"object": "embedding", "index": 0, "embedding": [1.0, 0.0]},
+        ],
+        "usage": {"prompt_tokens": 7, "total_tokens": 7},
+    }
+    provider = provider_returning(200, body, seen)
+
+    response = await provider.embed(model="text-embedding-3-small", texts=["a", "b"], timeout_s=5)
+
+    assert response.vectors == [[1.0, 0.0], [0.0, 1.0]]
+    assert response.input_tokens == 7
+    sent = json.loads(seen[0].content)
+    assert (seen[0].url.path, sent["input"]) == ("/v1/embeddings", ["a", "b"])
