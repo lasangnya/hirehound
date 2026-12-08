@@ -53,3 +53,10 @@ One short entry per task: what I learned, what I decided and why.
 - **Retries:** exponential backoff (1 s, 2 s, ...) plus random jitter so clients don't retry in lockstep. The SDK's own retries are off so every attempt is logged.
 - **Decided:** Chat Completions API (not the newer Responses API) because Ollama speaks the same format, so Ollama later = `HIREHOUND_OPENAI_BASE_URL`. Defaults: `gpt-6-luna` (small, $0.10/$0.50 per 1M), `gpt-6.2-sol` (strong, $2/$10), fallback `gpt-6.1-terra`; all in settings, prices in `pricing.py`, startup fails if a model has no price.
 - **Decided:** every attempt is logged with its cost, including failed validations (they're paid for too); each log write is its own transaction so it survives the caller's rollback. Monthly budget is checked before each call (default $5), on top of the budget set in the OpenAI project.
+
+## Phase 1: LLM layer, Ollama provider (2026-12-08)
+
+- **Routing by model name:** `ollama/qwen3:8b` goes to Ollama, a bare name like `gpt-6-luna` (or `openai/...`) goes to OpenAI. The client holds one provider per prefix, so one setup can mix them: a free local small model, with OpenAI for letters and as the fallback when Ollama is down. Only a known prefix is split off, because Ollama names can contain `/` too (`hf.co/org/model`).
+- **One SDK, two servers:** Ollama serves the OpenAI Chat Completions API at `/v1`, so `OllamaProvider` subclasses `OpenAIProvider` and changes only three things: no API key, `max_tokens` instead of `max_completion_tokens`, and error messages that say what to do ("is it running?", "run `ollama pull`"). Python note: class attributes (`name`, `token_limit_field`) work like overridable `open val`s in Kotlin.
+- **Decided:** local models cost $0 in `pricing.py` but are still logged with tokens and latency, so speed is comparable. The OpenAI key is only required when a configured model is an OpenAI one, and startup fails if a model has no provider.
+- **Decided:** Ollama in Compose is optional (`--profile ollama`); plain `docker compose up -d` still starts only Postgres. On a Mac the native Ollama app is preferred, because Docker can't use the Apple GPU.

@@ -3,17 +3,18 @@
     result = await llm.generate(Purpose.CV_PARSE, messages, ParsedCv)
     result.value  # a validated ParsedCv
 
-Per call it: checks the monthly budget, picks the model for the purpose's tier,
-retries transient errors with exponential backoff, validates the output (one
-repair attempt), falls back to another model if needed, and logs every attempt
-to llm_calls with tokens, cost and latency.
+Per call it: checks the monthly budget, picks the model for the purpose's tier
+and the provider from the model's name (see routing.py), retries transient
+errors with exponential backoff, validates the output (one repair attempt),
+falls back to another model if needed, and logs every attempt to llm_calls
+with tokens, cost and latency.
 """
 
 import asyncio
 import logging
 import random
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -32,7 +33,9 @@ from api.llm.errors import (
 )
 from api.llm.pricing import cost_usd, price_for
 from api.llm.providers.base import Provider
+from api.llm.providers.ollama import OllamaProvider
 from api.llm.providers.openai import OpenAIProvider
+from api.llm.routing import ProviderName, parse_model
 from api.llm.types import LlmResult, Message, ProviderResponse, Purpose, Tier
 from api.models import LlmCallStatus
 
@@ -72,7 +75,7 @@ class _InvalidOutput(Exception):
 class LlmClient:
     def __init__(
         self,
-        provider: Provider,
+        providers: Mapping[ProviderName, Provider],
         call_log: CallLog,
         *,
         small_model: str,
@@ -85,7 +88,7 @@ class LlmClient:
         retry_base_delay_s: float = 1.0,
         sleep: Sleep = asyncio.sleep,  # tests pass a fake to skip waiting
     ) -> None:
-        self._provider = provider
+        self._providers = providers
         self._log = call_log
         self._models = {Tier.SMALL: small_model, Tier.STRONG: strong_model}
         self._fallback = fallback_model
@@ -95,10 +98,12 @@ class LlmClient:
         self._max_output_tokens = max_output_tokens
         self._base_delay = retry_base_delay_s
         self._sleep = sleep
-        # Fail at startup, not on the first call, if a model has no price
+        # Fail at startup, not on the first call, if a model can't be served
         for model in (small_model, strong_model, fallback_model):
             if model:
                 price_for(model)
+                if parse_model(model).provider not in providers:
+                    raise ConfigLlmError(f"no provider set up for model {model!r}")
 
     async def generate[T: BaseModel](
         self, purpose: Purpose, messages: Sequence[Message], schema: type[T]
@@ -209,17 +214,21 @@ class LlmClient:
             "schema": schema.__name__ if schema else None,
             "max_output_tokens": self._max_output_tokens,
         }
+        ref = parse_model(model)
+        provider = self._providers[ref.provider]
         started = time.monotonic()
         try:
-            response = await self._provider.complete(
-                model=model,
+            response = await provider.complete(
+                model=ref.name,
                 messages=messages,
                 schema=schema,
                 max_output_tokens=self._max_output_tokens,
                 timeout_s=self._timeout_s,
             )
         except LlmError as error:
-            await self._record(purpose, model, LlmCallStatus.ERROR, started, request, error=error)
+            await self._record(
+                provider, purpose, model, LlmCallStatus.ERROR, started, request, error=error
+            )
             raise
 
         latency_ms = _ms_since(started)
@@ -235,17 +244,20 @@ class LlmClient:
             except ValidationError as error:
                 # Still logged with its cost: invalid output is paid for too
                 await self._record(
-                    purpose, model, LlmCallStatus.ERROR, started, request,
+                    provider, purpose, model, LlmCallStatus.ERROR, started, request,
                     response=response, cost=cost, error=InvalidOutputError(str(error)),
                 )  # fmt: skip
                 raise _InvalidOutput(response.text, error) from error
 
         status = LlmCallStatus.FALLBACK if is_fallback else LlmCallStatus.OK
-        await self._record(purpose, model, status, started, request, response=response, cost=cost)
+        await self._record(
+            provider, purpose, model, status, started, request, response=response, cost=cost
+        )
         return value
 
     async def _record(
         self,
+        provider: Provider,
         purpose: Purpose,
         model: str,
         status: LlmCallStatus,
@@ -267,7 +279,7 @@ class LlmClient:
         )  # fmt: skip
         await self._log.record(
             CallRecord(
-                provider=self._provider.name,
+                provider=provider.name,
                 model=model,
                 purpose=purpose.value,
                 status=status,
@@ -286,16 +298,31 @@ def _ms_since(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
 
+def build_providers(settings: Settings) -> dict[ProviderName, Provider]:
+    """Only the providers the configured models use. The OpenAI key is needed
+    only if a model is an OpenAI one (all-local setups need no key)."""
+    models = (settings.llm_small_model, settings.llm_strong_model, settings.llm_fallback_model)
+    needed = {parse_model(m).provider for m in models if m}
+    providers: dict[ProviderName, Provider] = {}
+    if "openai" in needed:
+        if settings.openai_api_key is None:
+            raise ConfigLlmError(
+                "HIREHOUND_OPENAI_API_KEY is not set (add it to .env, "
+                "or use only ollama/... models)"
+            )
+        providers["openai"] = OpenAIProvider(
+            api_key=settings.openai_api_key.get_secret_value(),
+            base_url=settings.openai_base_url,
+        )
+    if "ollama" in needed:
+        providers["ollama"] = OllamaProvider(base_url=settings.ollama_base_url)
+    return providers
+
+
 def build_llm_client(settings: Settings) -> LlmClient:
-    """The app's client, from settings. Needs HIREHOUND_OPENAI_API_KEY."""
-    if settings.openai_api_key is None:
-        raise ConfigLlmError("HIREHOUND_OPENAI_API_KEY is not set (add it to .env)")
-    provider = OpenAIProvider(
-        api_key=settings.openai_api_key.get_secret_value(),
-        base_url=settings.openai_base_url,
-    )
+    """The app's client, from settings."""
     return LlmClient(
-        provider,
+        build_providers(settings),
         DbCallLog(get_sessionmaker(), store_payloads=settings.llm_store_payloads),
         small_model=settings.llm_small_model,
         strong_model=settings.llm_strong_model,

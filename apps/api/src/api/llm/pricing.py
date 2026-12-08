@@ -3,10 +3,13 @@
 USD per 1M tokens, OpenAI standard tier, short context. Source:
 https://developers.openai.com/api/docs/pricing (checked 2026-12-08).
 Update this table when prices change or you add a model.
+Local models (ollama/...) are free: their calls are still logged, at $0.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
+
+from api.llm.routing import parse_model
 
 ONE_MILLION = Decimal(1_000_000)
 
@@ -28,13 +31,19 @@ PRICES: dict[str, Price] = {
 }
 
 
+FREE = Price(Decimal(0), Decimal(0), Decimal(0))
+
+
 class UnknownModelPriceError(ValueError):
     pass
 
 
 def price_for(model: str) -> Price:
+    ref = parse_model(model)
+    if ref.provider == "ollama":
+        return FREE  # runs on your machine
     try:
-        return PRICES[model]
+        return PRICES[ref.name]
     except KeyError:
         raise UnknownModelPriceError(
             f"No price for model {model!r}: add it to api/llm/pricing.py"

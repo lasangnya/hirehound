@@ -10,7 +10,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 
 ## Phase 1: Backend and LLM layer
 - [x] Alembic migrations and first tables: jobs, profile, llm_calls (learn: SQLAlchemy, Alembic)
-- [ ] LLM layer: one interface for Ollama + one API provider, Pydantic-validated output, retries, fallback, token/cost/latency logging (learn: structured output, tool calling) — OpenAI done; Ollama provider still to add (OpenAI-compatible, via HIREHOUND_OPENAI_BASE_URL); tool calling built with the apply agent in Phase 5
+- [x] LLM layer: one interface for Ollama + one API provider, Pydantic-validated output, retries, fallback, token/cost/latency logging (learn: structured output, tool calling) — tool calling is built with the apply agent in Phase 5
 - [ ] CV parser: CV into structured skills and experience
 - [ ] Bundesagentur API connector and common job schema
 - [ ] Milestone: `docker compose up`, real jobs in the database

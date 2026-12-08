@@ -35,8 +35,11 @@ class Settings(BaseSettings):
     llm_store_payloads: bool = False
 
     # --- LLM (see api/llm). Model prices live in api/llm/pricing.py.
-    openai_api_key: SecretStr | None = None  # optional: only LLM features need it
-    openai_base_url: str | None = None  # another OpenAI-compatible server, e.g. Ollama
+    # A model name picks its provider: "gpt-6-luna" is OpenAI, "ollama/qwen3:8b"
+    # is local Ollama (free). Providers can be mixed across the three models.
+    openai_api_key: SecretStr | None = None  # needed only if a model is an OpenAI one
+    openai_base_url: str | None = None  # another OpenAI-compatible server (proxy, Azure)
+    ollama_base_url: str = "http://localhost:11434/v1"
     llm_small_model: str = "gpt-6-luna"  # extraction, scoring
     llm_strong_model: str = "gpt-6.2-sol"  # letters, tailored CVs
     llm_fallback_model: str | None = "gpt-6.1-terra"  # when the main model keeps failing
