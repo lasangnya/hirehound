@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -23,6 +23,7 @@ class Purpose(StrEnum):
     EMBED_QUERY = "embed_query"  # CV skills and experience, to search with
     RERANK = "rerank"  # score the top search candidates against the CV
     SKILL_NAMES = "skill_names"  # merge names of the same skill, for skill gaps
+    APPLY_AGENT = "apply_agent"  # the apply agent choosing its next step (tool calls)
     TRY_IT = "try_it"
 
     @property
@@ -33,9 +34,32 @@ class Purpose(StrEnum):
 _STRONG_PURPOSES = {Purpose.CV_TAILOR: Tier.STRONG, Purpose.COVER_LETTER: Tier.STRONG}
 
 
+class ToolCall(BaseModel):
+    """The model asking to run a tool. Only a request: our code decides."""
+
+    id: str  # the provider's id; the tool's result message refers to it
+    name: str
+    arguments: str  # JSON text as the model wrote it, not yet validated
+
+
+class ToolSpec(BaseModel):
+    """A tool as the model sees it: a name, what it does, and its arguments."""
+
+    name: str
+    description: str
+    parameters: type[BaseModel]  # sent as JSON Schema
+
+
 class Message(BaseModel):
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     content: str
+    tool_calls: list[ToolCall] = []  # assistant: tools it wants run
+    tool_call_id: str | None = None  # tool: which call this is the result of
+
+    def as_log(self) -> dict[str, Any]:
+        """For logs and cache keys. Empty tool fields are left out, so plain
+        messages dump as before (the eval replay cache keys depend on it)."""
+        return self.model_dump(exclude_defaults=True)
 
 
 class ProviderResponse(BaseModel):
@@ -45,6 +69,7 @@ class ProviderResponse(BaseModel):
     input_tokens: int
     cached_input_tokens: int = 0  # part of input_tokens, billed cheaper
     output_tokens: int
+    tool_calls: list[ToolCall] = []
 
 
 class EmbeddingResponse(BaseModel):

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.cv.schema import ParsedCv
 from api.llm import LlmClient, TransientLlmError
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolSpec
 from api.matching.filters import FilterPrefs
 from api.matching.indexing import index_pending
 from api.matching.queries import Query, QueryKind
@@ -43,6 +43,7 @@ class SearchProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         self.prompts.append(list(messages))
         reply = self.replies.pop(0)

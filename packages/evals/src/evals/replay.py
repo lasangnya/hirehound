@@ -23,7 +23,7 @@ from pathlib import Path
 
 from api.llm import ConfigLlmError
 from api.llm.providers.base import Provider
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolCall, ToolSpec
 from pydantic import BaseModel, Field
 
 
@@ -51,6 +51,7 @@ class _Completion(BaseModel):
     input_tokens: int
     cached_input_tokens: int = 0
     output_tokens: int
+    tool_calls: list[ToolCall] = []
 
 
 class _Embedding(BaseModel):
@@ -93,15 +94,23 @@ def completion_key(
     messages: Sequence[Message],
     schema: type[BaseModel] | None,
     max_output_tokens: int,
+    tools: Sequence[ToolSpec] = (),
 ) -> str:
-    request = {
+    request: dict[str, object] = {
         "model": model,
-        "messages": [message.model_dump() for message in messages],
+        # as_log() leaves out empty tool fields: keys of plain calls stay as they were
+        "messages": [message.as_log() for message in messages],
         # The whole JSON Schema, not the class name: a changed field description
         # is a changed prompt
         "schema": schema.model_json_schema() if schema else None,
         "max_output_tokens": max_output_tokens,
     }
+    if tools:  # only when used, for the same reason
+        request["tools"] = [
+            {"name": t.name, "description": t.description,
+             "parameters": t.parameters.model_json_schema()}
+            for t in tools
+        ]  # fmt: skip
     return _hash(json.dumps(request, sort_keys=True))
 
 
@@ -142,8 +151,9 @@ class ReplayProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
-        key = completion_key(model, messages, schema, max_output_tokens)
+        key = completion_key(model, messages, schema, max_output_tokens, tools)
         cached = self._cache.data.completions.get(key)
         if cached is None:
             if self._inner is None:
@@ -155,6 +165,7 @@ class ReplayProvider:
                 schema=schema,
                 max_output_tokens=max_output_tokens,
                 timeout_s=timeout_s,
+                tools=tools,
             )
             cached = _Completion.model_validate(response.model_dump())
             self._cache.data.completions[key] = cached

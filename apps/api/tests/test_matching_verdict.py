@@ -13,7 +13,7 @@ from sqlalchemy.types import DateTime
 from api.cv.profiles import save_active_profile
 from api.cv.schema import ParsedCv
 from api.llm import LlmClient, TransientLlmError
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolSpec
 from api.matching.indexing import index_pending
 from api.matching.verdict import FitVerdict, cv_for_prompt, keep_verified, match_jobs
 from api.models import Job, Match, Profile
@@ -119,6 +119,7 @@ class VerdictProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         self.prompts.append(list(messages))
         # Only the ad part: the CV's headline ("Senior Android Engineer") would match too

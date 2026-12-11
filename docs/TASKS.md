@@ -37,7 +37,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Milestone: eval score in the README — a test keeps the README table equal to baseline.json
 
 ## Phase 5: Apply agent
-- [ ] Agent loop with tools: get_job, get_profile, tailor_cv, draft_cover_letter, save_application (learn: agent loops, state, resume)
+- [x] Agent loop with tools: get_job, get_profile, tailor_cv, draft_cover_letter, save_application (learn: agent loops, state, resume) — terminal runner for now (`python -m api.agent.run`); approval in the web app is the next task
 - [ ] Approval before every write, streamed progress in the web app
 - [ ] Fact check: every claim in a letter must appear in the CV
 - [ ] Letter-quality eval with an LLM judge, added to CI

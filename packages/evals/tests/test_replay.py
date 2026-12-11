@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolSpec
 from pydantic import BaseModel
 
 from evals.replay import (
@@ -40,6 +40,7 @@ class FakeProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         self.calls += 1
         return ProviderResponse(text='{"score": 7}', input_tokens=10, output_tokens=3)

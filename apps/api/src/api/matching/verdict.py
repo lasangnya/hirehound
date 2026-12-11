@@ -131,7 +131,7 @@ async def fit_verdict(llm: LlmClient, cv: ParsedCv, cv_text: str, job: Job) -> V
     """One verdict, quote-checked. No database access, so calls can run in parallel."""
     messages = [
         Message(role="system", content=SYSTEM_PROMPT),
-        Message(role="user", content=cv_for_prompt(cv, cv_text) + "\n\n" + _job_for_prompt(job)),
+        Message(role="user", content=cv_for_prompt(cv, cv_text) + "\n\n" + job_for_prompt(job)),
     ]
     result = await llm.generate(Purpose.FIT_VERDICT, messages, FitVerdict)
     verdict, dropped = keep_verified(result.value, ad_text=job.description, cv_text=cv_text)
@@ -219,7 +219,7 @@ def cv_for_prompt(cv: ParsedCv, cv_text: str) -> str:
     return "\n".join(lines)
 
 
-def _job_for_prompt(job: Job) -> str:
+def job_for_prompt(job: Job) -> str:
     return (
         f"<job_ad>\n{job.title}\n{job.company} · {job.location}\n\n"
         f"{job.description[:MAX_AD_CHARS]}\n</job_ad>"

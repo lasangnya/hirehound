@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.llm import LlmClient, Message, TransientLlmError
-from api.llm.types import EmbeddingResponse, ProviderResponse
+from api.llm.types import EmbeddingResponse, ProviderResponse, ToolSpec
 from api.matching.skill_names import canonical_names, skill_key
 from api.models import SkillAlias
 from tests.test_llm_client import MemoryCallLog
@@ -30,6 +30,7 @@ class NamesProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         self.prompts.append(messages[-1].content)
         if isinstance(self.mapping, Exception):

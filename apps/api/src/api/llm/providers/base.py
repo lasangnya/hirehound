@@ -5,7 +5,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolSpec
 
 
 class Provider(Protocol):
@@ -22,8 +22,10 @@ class Provider(Protocol):
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         """One request, no retries. With `schema`, the output must be JSON for it.
+        With `tools`, the model may answer with tool calls instead of (or with) text.
 
         Raises TransientLlmError, PermanentLlmError, ConfigLlmError or RefusalError.
         """

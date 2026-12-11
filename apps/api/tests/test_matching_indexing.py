@@ -13,7 +13,7 @@ from sqlalchemy import DateTime, func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.llm import LlmClient, TransientLlmError
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolSpec
 from api.matching.indexing import index_pending
 from api.models import EMBEDDING_DIMENSIONS, ChunkSection, Job, JobChunk
 from tests.test_llm_client import MemoryCallLog
@@ -57,6 +57,7 @@ class WordEmbedder:
         schema: object,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         raise NotImplementedError
 

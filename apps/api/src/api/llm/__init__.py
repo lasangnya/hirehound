@@ -11,7 +11,7 @@ from api.llm.errors import (
     RefusalError,
     TransientLlmError,
 )
-from api.llm.types import EmbedResult, LlmResult, Message, Purpose, Tier
+from api.llm.types import EmbedResult, LlmResult, Message, Purpose, Tier, ToolCall, ToolSpec
 
 __all__ = [
     "BudgetExceededError",
@@ -27,6 +27,8 @@ __all__ = [
     "Purpose",
     "RefusalError",
     "Tier",
+    "ToolCall",
+    "ToolSpec",
     "TransientLlmError",
     "build_llm_client",
 ]
