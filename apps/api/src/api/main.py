@@ -7,13 +7,14 @@ from fastapi import Depends, FastAPI
 from pydantic import BaseModel
 
 from api.config import Settings, get_settings
-from api.routes import clip, gaps, jobs, matches
+from api.routes import agent, clip, gaps, jobs, matches
 
 app = FastAPI(title="Hirehound API", version=version("api"))
 app.include_router(matches.router)
 app.include_router(jobs.router)
 app.include_router(gaps.router)
 app.include_router(clip.router)
+app.include_router(agent.router)
 
 
 class HealthResponse(BaseModel):

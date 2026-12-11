@@ -75,7 +75,28 @@ class Decision:
     reason: str = ""  # why not, or what to change: goes to the agent as-is
 
 
-# --- Events: what a caller (the CLI now, the web app's SSE stream next) shows
+# Tool results start with these when the tool didn't do its job, so a saved
+# run's steps can be shown with the right mark again (history())
+ERROR_PREFIX = "Error: "
+REJECTED_PREFIX = "The user did not approve this"
+
+
+# --- Events: what a caller (the terminal, the web app's SSE stream) shows
+
+
+@dataclass(frozen=True)
+class Thinking:
+    """The model is choosing its next step (one paid call to the small model)."""
+
+    step: int  # 1 for the first model turn
+
+
+@dataclass(frozen=True)
+class ToolStarted:
+    """A tool is about to run; the draft tools take a while (strong model)."""
+
+    name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -94,6 +115,7 @@ class ApprovalNeeded:
     tool: str
     arguments: dict[str, Any]
     drafts: dict[str, str]  # what would be written: the user reads these
+    cost_usd: Decimal  # the run's cost so far
 
 
 @dataclass(frozen=True)
@@ -108,7 +130,7 @@ class Failed:
     cost_usd: Decimal
 
 
-AgentEvent = ToolRan | ApprovalNeeded | Finished | Failed
+AgentEvent = Thinking | ToolStarted | ToolRan | ApprovalNeeded | Finished | Failed
 
 
 class RunStateError(Exception):
@@ -143,13 +165,7 @@ async def advance(
 ) -> AsyncIterator[AgentEvent]:
     """Runs the agent until it finishes, fails or needs approval, yielding
     what happens. `decision` answers a pending approval (and only that)."""
-    if run.status in (AgentRunStatus.DONE, AgentRunStatus.FAILED):
-        raise RunStateError(f"run {run.id} is {run.status.value}: start a new one")
-    waiting = run.status is AgentRunStatus.AWAITING_APPROVAL
-    if waiting and decision is None:
-        raise RunStateError(f"run {run.id} is waiting for approval: approve or reject it")
-    if not waiting and decision is not None:
-        raise RunStateError(f"run {run.id} isn't waiting for approval")
+    check_can_advance(run, decision)
 
     job = await session.get(Job, run.job_id)
     profile = await session.get(Profile, run.profile_id)
@@ -169,11 +185,16 @@ async def advance(
                 if decision is None:
                     run.status = AgentRunStatus.AWAITING_APPROVAL
                     await session.commit()
-                    yield ApprovalNeeded(str(run.id), call.name, _arguments(call), dict(run.drafts))
+                    yield ApprovalNeeded(
+                        str(run.id), call.name, _arguments(call), dict(run.drafts), run.cost_usd
+                    )
                     return
+                if decision.approved:
+                    yield ToolStarted(call.name, _arguments(call))
                 event = await _decide(ctx, call, decision)
                 decision = None  # one decision answers one call
             else:
+                yield ToolStarted(call.name, _arguments(call))
                 event = await _run_tool(ctx, call)
             _append(run, Message(role="tool", content=event.result, tool_call_id=call.id))
             await session.commit()
@@ -189,6 +210,7 @@ async def advance(
 
         # 3. The model's next step
         messages = [Message.model_validate(m) for m in run.messages]
+        yield Thinking(run.steps + 1)
         try:
             result = await llm.chat(Purpose.APPLY_AGENT, messages, specs)
         except LlmError as error:
@@ -205,6 +227,18 @@ async def advance(
         await session.commit()
 
 
+def check_can_advance(run: AgentRun, decision: Decision | None) -> None:
+    """Raises RunStateError if advance() can't go on with this run and decision.
+    Separate so the API can answer 409 before it starts a stream."""
+    if run.status in (AgentRunStatus.DONE, AgentRunStatus.FAILED):
+        raise RunStateError(f"run {run.id} is {run.status.value}: start a new one")
+    waiting = run.status is AgentRunStatus.AWAITING_APPROVAL
+    if waiting and decision is None:
+        raise RunStateError(f"run {run.id} is waiting for approval: approve or reject it")
+    if not waiting and decision is not None:
+        raise RunStateError(f"run {run.id} isn't waiting for approval")
+
+
 def unanswered_calls(messages: list[Message]) -> list[ToolCall]:
     """Tool calls in the last assistant message that have no result message yet."""
     for index in range(len(messages) - 1, -1, -1):
@@ -214,6 +248,26 @@ def unanswered_calls(messages: list[Message]) -> list[ToolCall]:
     return []
 
 
+def history(messages: list[Message]) -> list[ToolRan]:
+    """The tool steps of a saved run, in order, as they were reported live."""
+    calls = {c.id: c for m in messages if m.role == "assistant" for c in m.tool_calls}
+    steps = []
+    for message in messages:
+        call = calls.get(message.tool_call_id or "") if message.role == "tool" else None
+        if call is not None:
+            ok = not message.content.startswith((ERROR_PREFIX, REJECTED_PREFIX))
+            steps.append(ToolRan(call.name, _arguments(call), ok, message.content))
+    return steps
+
+
+def final_message(messages: list[Message]) -> str | None:
+    """The agent's last words, if it finished (an assistant message without calls)."""
+    last = messages[-1] if messages else None
+    if last is not None and last.role == "assistant" and not last.tool_calls:
+        return last.content
+    return None
+
+
 async def _run_tool(ctx: ToolContext, call: ToolCall) -> ToolRan:
     """Every problem becomes a result the model reads, so it can correct itself.
     Only real bugs (other exceptions) stop the run, which stays resumable."""
@@ -221,14 +275,15 @@ async def _run_tool(ctx: ToolContext, call: ToolCall) -> ToolRan:
     tool = TOOLS.get(call.name)
     if tool is None:
         known = ", ".join(TOOLS)
-        return ToolRan(call.name, arguments, False, f"Error: no tool {call.name!r}; use {known}")
+        error = f"{ERROR_PREFIX}no tool {call.name!r}; use {known}"
+        return ToolRan(call.name, arguments, False, error)
     try:
         args = tool.args.model_validate_json(call.arguments or "{}")
         result = await tool.handler(ctx, args)
     except ValidationError as error:
-        return ToolRan(call.name, arguments, False, f"Error: invalid arguments: {error}")
+        return ToolRan(call.name, arguments, False, f"{ERROR_PREFIX}invalid arguments: {error}")
     except ToolError as error:
-        return ToolRan(call.name, arguments, False, f"Error: {error}")
+        return ToolRan(call.name, arguments, False, f"{ERROR_PREFIX}{error}")
     logger.info("agent run %s: %s ok", ctx.run.id, call.name)
     return ToolRan(call.name, arguments, True, result)
 
@@ -239,7 +294,7 @@ async def _decide(ctx: ToolContext, call: ToolCall, decision: Decision) -> ToolR
     if decision.reason.strip():
         ctx.run.feedback = decision.reason.strip()
     reason = decision.reason.strip() or "none given"
-    result = f"The user did not approve this, so nothing was saved. Their reason: {reason}"
+    result = f"{REJECTED_PREFIX}, so nothing was saved. Their reason: {reason}"
     return ToolRan(call.name, _arguments(call), False, result)
 
 

@@ -145,3 +145,43 @@ export interface GapReport {
   gaps: SkillGap[];
   cost_usd: string; // merging skill names seen for the first time; usually "0"
 }
+
+/**
+ * The apply agent. Mirrors apps/api/src/api/routes/agent.py: change both together.
+ */
+
+export type AgentRunStatus = "running" | "awaiting_approval" | "done" | "failed";
+
+export interface AgentStep {
+  name: string; // the tool: get_job, tailor_cv, save_application, ...
+  arguments: Record<string, unknown>;
+  ok: boolean;
+  result: string; // shortened by the API
+}
+
+export interface Drafts {
+  cv: string | null; // Markdown, shown as plain text
+  letter: string | null;
+}
+
+export interface AgentRun {
+  run_id: string;
+  job_id: string;
+  status: AgentRunStatus;
+  steps: AgentStep[];
+  drafts: Drafts;
+  pending_tool: string | null;
+  message: string | null;
+  error: string | null;
+  cost_usd: string;
+  created_at: string;
+}
+
+export type AgentEvent =
+  | { event: "run"; data: { run_id: string } }
+  | { event: "thinking"; data: { step: number } }
+  | { event: "tool_started"; data: { name: string; arguments: Record<string, unknown> } }
+  | { event: "tool"; data: AgentStep }
+  | { event: "approval"; data: { tool: string; drafts: Drafts; cost_usd: string } }
+  | { event: "done"; data: { message: string; cost_usd: string } }
+  | { event: "error"; data: { message: string; cost_usd: string | null } };

@@ -25,7 +25,9 @@ from api.agent.loop import (
     Finished,
     Limits,
     RunStateError,
+    Thinking,
     ToolRan,
+    ToolStarted,
     advance,
     start_run,
     unanswered_calls,
@@ -40,6 +42,10 @@ PREVIEW_CHARS = 300  # of each tool result; drafts are printed whole at approval
 
 def print_event(event: AgentEvent) -> None:
     match event:
+        case Thinking():
+            print("\n… thinking", flush=True)
+        case ToolStarted(name=name):
+            print(f"… {name}", flush=True)
         case ToolRan(name=name, arguments=arguments, ok=ok, result=result):
             mark = "✓" if ok else "✗"
             args = f" {arguments}" if arguments else ""
@@ -71,7 +77,7 @@ async def drive(session: AsyncSession, run: AgentRun) -> int:
     if run.status is AgentRunStatus.AWAITING_APPROVAL:  # resumed while paused: ask again
         messages = [Message.model_validate(m) for m in run.messages]
         for call in unanswered_calls(messages):
-            print_event(ApprovalNeeded(str(run.id), call.name, {}, dict(run.drafts)))
+            print_event(ApprovalNeeded(str(run.id), call.name, {}, dict(run.drafts), run.cost_usd))
             break
         decision = await ask()
     while True:
