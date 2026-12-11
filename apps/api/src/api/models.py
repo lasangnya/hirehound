@@ -76,6 +76,24 @@ class LlmCallStatus(StrEnum):
     FALLBACK = "fallback"
 
 
+class AgentRunStatus(StrEnum):
+    RUNNING = "running"  # working, or stopped mid-step (a crash): resume continues
+    AWAITING_APPROVAL = "awaiting_approval"  # paused before a write tool
+    DONE = "done"  # the agent gave its final answer
+    FAILED = "failed"  # an LLM error or a limit (steps, cost); see `error`
+
+
+class ApplicationStatus(StrEnum):
+    """Where an application is. The agent only ever creates READY ones."""
+
+    READY = "ready"  # drafts approved, not sent yet
+    APPLIED = "applied"
+    INTERVIEW = "interview"
+    OFFER = "offer"
+    REJECTED = "rejected"
+    WITHDRAWN = "withdrawn"
+
+
 def text_enum(enum: type[StrEnum]) -> Enum:
     """Store the enum's value ("on_site"), not its Python name ("ON_SITE")."""
     return Enum(
@@ -300,3 +318,57 @@ class SkillAlias(Base):
     name_key: Mapped[str] = mapped_column(Text, primary_key=True)  # gaps.skill_key(name)
     skill: Mapped[str] = mapped_column(Text)  # the name it's counted under
     created_at: Mapped[datetime] = created_at()
+
+
+class AgentRun(Base):
+    """One run of the apply agent for one job: its whole state, so it can
+    pause (waiting for approval) and resume, even after a restart.
+
+    `messages` is the conversation with the model, tool calls and results
+    included. Which tool calls still need running is read from it, so there
+    is no separate "pending" column to get out of step.
+    """
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    status: Mapped[AgentRunStatus] = mapped_column(text_enum(AgentRunStatus))
+    messages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)  # api.llm.Message dumps
+    # Drafts made by the tools: {"cv": "...", "letter": "..."}. save_application
+    # saves these, never text the model passes in, so it can't change them.
+    drafts: Mapped[dict[str, str]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # The user's last reason for rejecting the drafts. The draft tools pass it to
+    # the writer word for word: a model asked to relay it rewrote it instead.
+    feedback: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[int] = mapped_column(server_default=text("0"))  # model turns so far
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 6), server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Application(Base):
+    """A job applied to (or about to be): the tracker's rows. One per job."""
+
+    __tablename__ = "applications"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"), unique=True
+    )
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL")
+    )
+    status: Mapped[ApplicationStatus] = mapped_column(text_enum(ApplicationStatus))
+    tailored_cv: Mapped[str] = mapped_column(Text)  # Markdown
+    cover_letter: Mapped[str] = mapped_column(Text)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

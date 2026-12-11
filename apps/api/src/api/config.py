@@ -71,6 +71,11 @@ class Settings(BaseSettings):
     jobs_timezone: str = "Europe/Berlin"
     jobs_fetch_on_start: bool = True  # also fetch right away when the worker starts
 
+    # --- Apply agent (see api/agent): limits per run, so a confused model
+    # can't loop forever or spend much
+    agent_max_steps: int = Field(default=12, ge=1, le=50)  # model turns
+    agent_max_cost_usd: Decimal = Field(default=Decimal("0.50"), gt=0)
+
     # --- Hard filters before any LLM call (see api/matching/filters.py)
     match_locations: list[str] = []  # env: JSON list, e.g. ["Berlin", "München"]; empty: anywhere
     match_remote_ok: bool = True  # remote jobs pass the location filter
