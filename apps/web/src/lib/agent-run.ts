@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRun, AgentStep, Drafts } from "./types";
+import type { AgentEvent, AgentRun, AgentStep, Checks, CheckedUnit, Drafts } from "./types";
 
 /**
  * The apply panel on a job page: the job's newest agent run, built from the
@@ -21,6 +21,7 @@ export interface ApplyState {
   steps: AgentStep[];
   current: string | null; // what's happening right now, e.g. "Writing the cover letter"
   drafts: Drafts;
+  checks: Checks;
   message: string | null;
   error: string | null;
   cost: string | null;
@@ -34,6 +35,7 @@ export const initialApply: ApplyState = {
   steps: [],
   current: null,
   drafts: NO_DRAFTS,
+  checks: {},
   message: null,
   error: null,
   cost: null,
@@ -77,6 +79,7 @@ export function fromRun(run: AgentRun): ApplyState {
     steps: run.steps,
     current: null,
     drafts: run.drafts,
+    checks: run.checks,
     message: run.message,
     error: run.error,
     cost: run.cost_usd,
@@ -117,6 +120,7 @@ function onEvent(state: ApplyState, event: AgentEvent): ApplyState {
         phase: "approval",
         current: null,
         drafts: event.data.drafts,
+        checks: event.data.checks,
         cost: event.data.cost_usd,
       };
     case "done":
@@ -136,4 +140,43 @@ function onEvent(state: ApplyState, event: AgentEvent): ApplyState {
         cost: event.data.cost_usd ?? state.cost,
       };
   }
+}
+
+/** A piece of a draft for display: plain text, or one checked unit of it. */
+export interface Segment {
+  text: string;
+  unit: number | null; // index into the check's units
+}
+
+/**
+ * The draft cut at its checked units, in order, so each unit can be marked.
+ * Units come from the API with offsets into exactly this text; one that
+ * doesn't fit (overlap, out of range) is shown as plain text, never dropped.
+ */
+export function segments(text: string, units: CheckedUnit[]): Segment[] {
+  const parts: Segment[] = [];
+  let at = 0;
+  const ordered = units.map((unit, index) => ({ unit, index })).sort((a, b) => a.unit.start - b.unit.start);
+  for (const { unit, index } of ordered) {
+    if (unit.start < at || unit.end > text.length || unit.end <= unit.start) continue;
+    if (unit.start > at) parts.push({ text: text.slice(at, unit.start), unit: null });
+    parts.push({ text: text.slice(unit.start, unit.end), unit: index });
+    at = unit.end;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), unit: null });
+  return parts;
+}
+
+/** Claims in one draft the user should look at before approving: its
+ * unsupported ones, or 1 if its check failed or is missing. */
+export function unverifiedIn(kind: "cv" | "letter", drafts: Drafts, checks: Checks): number {
+  if (!drafts[kind]) return 0;
+  const check = checks[kind];
+  if (!check || check.error) return 1;
+  return check.units.filter((u) => u.verdict === "unsupported").length;
+}
+
+/** The same, for both drafts. */
+export function unverified(drafts: Drafts, checks: Checks): number {
+  return unverifiedIn("cv", drafts, checks) + unverifiedIn("letter", drafts, checks);
 }

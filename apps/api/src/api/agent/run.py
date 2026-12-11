@@ -17,6 +17,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.agent.fact_check import FactCheck
 from api.agent.loop import (
     AgentEvent,
     ApprovalNeeded,
@@ -51,10 +52,15 @@ def print_event(event: AgentEvent) -> None:
             args = f" {arguments}" if arguments else ""
             preview = result if len(result) <= PREVIEW_CHARS else result[:PREVIEW_CHARS] + " …"
             print(f"\n{mark} {name}{args}\n  " + preview.replace("\n", "\n  "))
-        case ApprovalNeeded(tool=tool, drafts=drafts):
+        case ApprovalNeeded(tool=tool, drafts=drafts, checks=checks):
             print(f"\n=== Approval needed: {tool} ===")
             for kind, text in drafts.items():
                 print(f"\n--- draft: {kind} ---\n{text}")
+                check = FactCheck.model_validate(checks[kind]) if kind in checks else None
+                if check is None or check.error:
+                    print("\n(not fact-checked: check every claim yourself)")
+                for unit in check.unsupported if check else []:
+                    print(f"\n⚠ not in your CV: {unit.text}\n  {unit.reason}")
         case Finished(message=message, cost_usd=cost):
             print(f"\nDone (${cost:.4f}):\n{message}")
         case Failed(error=error, cost_usd=cost):
@@ -77,7 +83,10 @@ async def drive(session: AsyncSession, run: AgentRun) -> int:
     if run.status is AgentRunStatus.AWAITING_APPROVAL:  # resumed while paused: ask again
         messages = [Message.model_validate(m) for m in run.messages]
         for call in unanswered_calls(messages):
-            print_event(ApprovalNeeded(str(run.id), call.name, {}, dict(run.drafts), run.cost_usd))
+            reshown = ApprovalNeeded(
+                str(run.id), call.name, {}, dict(run.drafts), dict(run.checks), run.cost_usd
+            )
+            print_event(reshown)
             break
         decision = await ask()
     while True:

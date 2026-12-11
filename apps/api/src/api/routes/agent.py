@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.agent.fact_check import FactCheck
 from api.agent.loop import (
     AgentEvent,
     ApprovalNeeded,
@@ -114,6 +115,7 @@ class ToolStartedEvent(BaseModel):
 class ApprovalEvent(BaseModel):
     tool: str
     drafts: DraftsOut
+    checks: dict[str, FactCheck]  # per draft ("cv", "letter"); missing: not checked
     cost_usd: Decimal  # the run's cost so far
 
 
@@ -133,6 +135,7 @@ class RunOut(BaseModel):
     status: AgentRunStatus
     steps: list[StepOut]
     drafts: DraftsOut
+    checks: dict[str, FactCheck]
     pending_tool: str | None  # the write waiting for approval
     message: str | None  # the agent's last words, once done
     error: str | None
@@ -228,6 +231,7 @@ async def latest_agent_run(
         status=run.status,
         steps=[StepOut.of(step) for step in history(messages)],
         drafts=DraftsOut.model_validate(run.drafts),
+        checks=_checks(run.checks),
         pending_tool=pending,
         message=final_message(messages) if run.status is AgentRunStatus.DONE else None,
         error=run.error,
@@ -260,6 +264,10 @@ async def _stream(
         _busy.discard(run.job_id)
 
 
+def _checks(stored: dict[str, Any]) -> dict[str, FactCheck]:
+    return {kind: FactCheck.model_validate(check) for kind, check in stored.items()}
+
+
 def _to_sse(event: AgentEvent) -> ServerSentEvent:
     name, data = _event_data(event)
     return ServerSentEvent(event=name, data=data)
@@ -273,9 +281,13 @@ def _event_data(event: AgentEvent) -> tuple[str, BaseModel]:
             return "tool_started", ToolStartedEvent(name=name, arguments=arguments)
         case ToolRan():
             return "tool", StepOut.of(event)
-        case ApprovalNeeded(tool=tool, drafts=drafts, cost_usd=cost):
-            drafts_out = DraftsOut.model_validate(drafts)
-            return "approval", ApprovalEvent(tool=tool, drafts=drafts_out, cost_usd=cost)
+        case ApprovalNeeded(tool=tool, drafts=drafts, checks=checks, cost_usd=cost):
+            return "approval", ApprovalEvent(
+                tool=tool,
+                drafts=DraftsOut.model_validate(drafts),
+                checks=_checks(checks),
+                cost_usd=cost,
+            )
         case Finished(message=message, cost_usd=cost):
             return "done", DoneEvent(message=message, cost_usd=cost)
         case Failed(error=error, cost_usd=cost):

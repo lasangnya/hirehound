@@ -39,7 +39,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 ## Phase 5: Apply agent
 - [x] Agent loop with tools: get_job, get_profile, tailor_cv, draft_cover_letter, save_application (learn: agent loops, state, resume) — terminal runner for now (`python -m api.agent.run`); approval in the web app is the next task
 - [x] Approval before every write, streamed progress in the web app — Application panel on the job page; a closed page leaves the run resumable
-- [ ] Fact check: every claim in a letter must appear in the CV
+- [x] Fact check: every claim in a letter must appear in the CV — the tailored CV too; one automatic redraft, then flagged sentences are highlighted and approving them is a deliberate click
 - [ ] Letter-quality eval with an LLM judge, added to CI
 - [ ] Application tracker page
 - [ ] Milestone: pick a job, approve the drafts, see it in the tracker

@@ -21,7 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.agent import drafting
+from api.agent import drafting, fact_check
+from api.agent.fact_check import DraftKind, FactCheck
 from api.cv.schema import ParsedCv
 from api.llm import LlmClient, LlmError, ToolSpec
 from api.matching.verdict import FitVerdict, cv_for_prompt, job_for_prompt
@@ -45,9 +46,10 @@ class ToolContext:
     def spend(self, cost: Decimal) -> None:
         self.run.cost_usd += cost
 
-    def save_draft(self, kind: str, text: str) -> None:
-        # A new dict, not an in-place change: SQLAlchemy only sees reassignment
+    def save_draft(self, kind: DraftKind, text: str, check: FactCheck) -> None:
+        # New dicts, not in-place changes: SQLAlchemy only sees reassignment
         self.run.drafts = {**self.run.drafts, kind: text}
+        self.run.checks = {**self.run.checks, kind: check.model_dump(mode="json")}
 
 
 Handler = Callable[[ToolContext, Any], Awaitable[str]]
@@ -137,40 +139,71 @@ async def get_profile(ctx: ToolContext, _: NoArgs) -> str:
     )
 
 
-async def tailor_cv(ctx: ToolContext, args: TailorCvArgs) -> str:
+Write = Callable[[str], Awaitable[drafting.Draft]]  # notes -> draft
+
+
+async def _checked_draft(ctx: ToolContext, kind: DraftKind, notes: str, write: Write) -> str:
+    """Write, fact-check; if a sentence isn't backed by the CV, redraft once
+    with those sentences named, and check again. What's still unsupported
+    is reported, not hidden: the user decides at approval."""
     try:
-        draft = await drafting.tailor_cv(
+        draft = await write(notes)
+        ctx.spend(draft.cost_usd)
+        check = await fact_check.check_draft(ctx.llm, kind, draft.text, ctx.profile.cv_text)
+        ctx.spend(check.cost_usd)
+        if check.unsupported:
+            fixes = fact_check.fix_notes(check)
+            draft = await write(f"{notes}\n\n{fixes}".strip())
+            ctx.spend(draft.cost_usd)
+            check = await fact_check.check_draft(ctx.llm, kind, draft.text, ctx.profile.cv_text)
+            ctx.spend(check.cost_usd)
+    except LlmError as error:
+        raise ToolError(f"the writing model failed: {error}") from error
+    ctx.save_draft(kind, draft.text, check)
+
+    name = "Tailored CV" if kind == "cv" else "Cover letter"
+    if check.error:
+        verdict = f"The fact check failed ({check.error}): the user must check every claim."
+    elif check.unsupported:
+        lines = "\n".join(f'- "{u.text}": {u.reason}' for u in check.unsupported)
+        verdict = (
+            f"Fact check: {len(check.unsupported)} sentence(s) still not backed by the CV "
+            f"after one automatic redraft. The user sees them highlighted at approval; "
+            f"don't redraft just for this.\n{lines}"
+        )
+    else:
+        verdict = f"Fact check: all {check.claims} claims are backed by the CV."
+    return f"{name} saved as the draft ({len(draft.text)} characters). {verdict}\n\n{draft.text}"
+
+
+async def tailor_cv(ctx: ToolContext, args: TailorCvArgs) -> str:
+    async def write(notes: str) -> drafting.Draft:
+        return await drafting.tailor_cv(
             ctx.llm,
             cv_text=ctx.profile.cv_text,
             job=ctx.job,
             focus=args.focus,
             language=args.language,
-            notes=args.notes,
+            notes=notes,
             feedback=ctx.run.feedback,
         )
-    except LlmError as error:
-        raise ToolError(f"the writing model failed: {error}") from error
-    ctx.spend(draft.cost_usd)
-    ctx.save_draft("cv", draft.text)
-    return f"Tailored CV saved as the draft ({len(draft.text)} characters):\n\n{draft.text}"
+
+    return await _checked_draft(ctx, "cv", args.notes, write)
 
 
 async def draft_cover_letter(ctx: ToolContext, args: CoverLetterArgs) -> str:
-    try:
-        draft = await drafting.draft_cover_letter(
+    async def write(notes: str) -> drafting.Draft:
+        return await drafting.draft_cover_letter(
             ctx.llm,
             cv_text=ctx.profile.cv_text,
             job=ctx.job,
             points=args.points,
             language=args.language,
-            notes=args.notes,
+            notes=notes,
             feedback=ctx.run.feedback,
         )
-    except LlmError as error:
-        raise ToolError(f"the writing model failed: {error}") from error
-    ctx.spend(draft.cost_usd)
-    ctx.save_draft("letter", draft.text)
-    return f"Cover letter saved as the draft ({len(draft.text)} characters):\n\n{draft.text}"
+
+    return await _checked_draft(ctx, "letter", args.notes, write)
 
 
 async def save_application(ctx: ToolContext, _: NoArgs) -> str:

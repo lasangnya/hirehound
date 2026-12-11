@@ -164,12 +164,32 @@ export interface Drafts {
   letter: string | null;
 }
 
+/** A draft's fact check (apps/api/src/api/agent/fact_check.py). */
+export interface CheckedUnit {
+  text: string;
+  start: number; // offsets into the draft; end is exclusive
+  end: number;
+  verdict: "no_claim" | "supported" | "unsupported";
+  cv_quotes: string[]; // the CV text that backs it, verified to be in the CV
+  reason: string; // why it's unsupported
+}
+
+export interface FactCheck {
+  units: CheckedUnit[];
+  model: string | null;
+  cost_usd: string;
+  error: string | null; // the check failed: the draft is unchecked
+}
+
+export type Checks = Partial<Record<"cv" | "letter", FactCheck>>;
+
 export interface AgentRun {
   run_id: string;
   job_id: string;
   status: AgentRunStatus;
   steps: AgentStep[];
   drafts: Drafts;
+  checks: Checks;
   pending_tool: string | null;
   message: string | null;
   error: string | null;
@@ -182,6 +202,6 @@ export type AgentEvent =
   | { event: "thinking"; data: { step: number } }
   | { event: "tool_started"; data: { name: string; arguments: Record<string, unknown> } }
   | { event: "tool"; data: AgentStep }
-  | { event: "approval"; data: { tool: string; drafts: Drafts; cost_usd: string } }
+  | { event: "approval"; data: { tool: string; drafts: Drafts; checks: Checks; cost_usd: string } }
   | { event: "done"; data: { message: string; cost_usd: string } }
   | { event: "error"; data: { message: string; cost_usd: string | null } };

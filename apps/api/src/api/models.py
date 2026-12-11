@@ -342,6 +342,9 @@ class AgentRun(Base):
     # The user's last reason for rejecting the drafts. The draft tools pass it to
     # the writer word for word: a model asked to relay it rewrote it instead.
     feedback: Mapped[str | None] = mapped_column(Text)
+    # The fact check of each draft: {"cv": FactCheck, "letter": FactCheck} dumps
+    # (api/agent/fact_check.py), shown to the user with the drafts
+    checks: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     steps: Mapped[int] = mapped_column(server_default=text("0"))  # model turns so far
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 6), server_default=text("0"))
     error: Mapped[str | None] = mapped_column(Text)
