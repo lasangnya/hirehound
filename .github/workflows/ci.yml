@@ -126,6 +126,11 @@ jobs:
       - name: Matching eval (fails below the baseline)
         run: uv run python -m evals.matching --check
 
+      # Cover letters graded by an LLM judge, and the judge's own calibration,
+      # replayed from sets/synthetic/letters-replay.json (no key, $0)
+      - name: Letter eval (fails below the baseline)
+        run: uv run python -m evals.letters --check
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: ubuntu-latest

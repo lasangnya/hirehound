@@ -139,27 +139,18 @@ async def get_profile(ctx: ToolContext, _: NoArgs) -> str:
     )
 
 
-Write = Callable[[str], Awaitable[drafting.Draft]]  # notes -> draft
-
-
-async def _checked_draft(ctx: ToolContext, kind: DraftKind, notes: str, write: Write) -> str:
-    """Write, fact-check; if a sentence isn't backed by the CV, redraft once
-    with those sentences named, and check again. What's still unsupported
-    is reported, not hidden: the user decides at approval."""
+async def _checked_draft(
+    ctx: ToolContext, kind: DraftKind, notes: str, write: fact_check.Write
+) -> str:
+    """fact_check.write_checked, then saved in the run and reported to the agent."""
     try:
-        draft = await write(notes)
-        ctx.spend(draft.cost_usd)
-        check = await fact_check.check_draft(ctx.llm, kind, draft.text, ctx.profile.cv_text)
-        ctx.spend(check.cost_usd)
-        if check.unsupported:
-            fixes = fact_check.fix_notes(check)
-            draft = await write(f"{notes}\n\n{fixes}".strip())
-            ctx.spend(draft.cost_usd)
-            check = await fact_check.check_draft(ctx.llm, kind, draft.text, ctx.profile.cv_text)
-            ctx.spend(check.cost_usd)
+        draft = await fact_check.write_checked(
+            ctx.llm, kind, ctx.profile.cv_text, notes, write, ctx.spend
+        )
     except LlmError as error:
         raise ToolError(f"the writing model failed: {error}") from error
-    ctx.save_draft(kind, draft.text, check)
+    ctx.save_draft(kind, draft.text, draft.check)
+    check = draft.check
 
     name = "Tailored CV" if kind == "cv" else "Cover letter"
     if check.error:

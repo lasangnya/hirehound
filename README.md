@@ -28,6 +28,18 @@ Matching is measured, not just tested. Every pull request runs the matching eval
 - **No API key in CI:** model answers were recorded once and are replayed, so the eval is free and gives the same result every run. A changed prompt or ad makes the replay fail until it's re-recorded.
 - **Your own set:** `packages/evals` can snapshot your jobs and CV into `data/` (never committed) and score matching against your own labels.
 
+### Cover letters
+
+The apply agent's letters are graded by an LLM judge on a rubric, and the judge is tested too. Every pull request replays both and fails if a score drops.
+
+| Eval set | Judge score | Grounded | Specific | Tone | Form | Fact-checked | Judge calibration |
+|---|---|---|---|---|---|---|---|
+| Synthetic (12 letters) | 0.98 | 1.00 | 0.98 | 0.96 | 1.00 | 0.83 | 1.00 |
+
+- **The judge:** the strong model grades each letter from 1 to 5 on four criteria with fixed anchors: *grounded* (every claim is in the CV), *specific* (the evidence fits this ad), *tone* (no stock phrases), *form* (structure, length, the ad's language). It writes its reason before its score.
+- **Testing the judge:** hand-written letters, each a copy of a good one with one planted defect (invented facts, stock phrases, a generic letter, the wrong language). The judge must score each below its good twin on the right criterion: 6 of 6. Writing the good letters showed how strict it is: it caught three small embellishments of my own before the good letters scored 5/5.
+- **Fact-checked:** the share of letters with no sentence left flagged by the app's own fact check after its one redraft. The two flags left are pedantic (an offer to talk about "what I learned"; "the booking flow's crash rate" for a CV line about the booking flow's migration), while the judge rates both letters fully grounded: the checker errs on the strict side.
+
 Details: [packages/evals](packages/evals/README.md).
 
 ## Stack
