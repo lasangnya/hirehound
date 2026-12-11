@@ -114,6 +114,7 @@ class ToolStartedEvent(BaseModel):
 class ApprovalEvent(BaseModel):
     tool: str
     drafts: DraftsOut
+    cost_usd: Decimal  # the run's cost so far
 
 
 class DoneEvent(BaseModel):
@@ -272,8 +273,9 @@ def _event_data(event: AgentEvent) -> tuple[str, BaseModel]:
             return "tool_started", ToolStartedEvent(name=name, arguments=arguments)
         case ToolRan():
             return "tool", StepOut.of(event)
-        case ApprovalNeeded(tool=tool, drafts=drafts):
-            return "approval", ApprovalEvent(tool=tool, drafts=DraftsOut.model_validate(drafts))
+        case ApprovalNeeded(tool=tool, drafts=drafts, cost_usd=cost):
+            drafts_out = DraftsOut.model_validate(drafts)
+            return "approval", ApprovalEvent(tool=tool, drafts=drafts_out, cost_usd=cost)
         case Finished(message=message, cost_usd=cost):
             return "done", DoneEvent(message=message, cost_usd=cost)
         case Failed(error=error, cost_usd=cost):

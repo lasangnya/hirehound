@@ -77,7 +77,7 @@ async def drive(session: AsyncSession, run: AgentRun) -> int:
     if run.status is AgentRunStatus.AWAITING_APPROVAL:  # resumed while paused: ask again
         messages = [Message.model_validate(m) for m in run.messages]
         for call in unanswered_calls(messages):
-            print_event(ApprovalNeeded(str(run.id), call.name, {}, dict(run.drafts)))
+            print_event(ApprovalNeeded(str(run.id), call.name, {}, dict(run.drafts), run.cost_usd))
             break
         decision = await ask()
     while True:

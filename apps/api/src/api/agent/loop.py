@@ -115,6 +115,7 @@ class ApprovalNeeded:
     tool: str
     arguments: dict[str, Any]
     drafts: dict[str, str]  # what would be written: the user reads these
+    cost_usd: Decimal  # the run's cost so far
 
 
 @dataclass(frozen=True)
@@ -184,7 +185,9 @@ async def advance(
                 if decision is None:
                     run.status = AgentRunStatus.AWAITING_APPROVAL
                     await session.commit()
-                    yield ApprovalNeeded(str(run.id), call.name, _arguments(call), dict(run.drafts))
+                    yield ApprovalNeeded(
+                        str(run.id), call.name, _arguments(call), dict(run.drafts), run.cost_usd
+                    )
                     return
                 if decision.approved:
                     yield ToolStarted(call.name, _arguments(call))

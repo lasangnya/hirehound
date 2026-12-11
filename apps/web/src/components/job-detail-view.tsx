@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { AdText, Legend } from "@/components/ad-text";
+import { ApplyPanel } from "@/components/apply-panel";
 import { VerdictPanel } from "@/components/verdict-panel";
 import { initialVerdict, verdictReducer } from "@/lib/job-verdict";
 import { readSse } from "@/lib/sse";
@@ -68,6 +69,8 @@ export function JobDetailView({ job }: { job: JobDetail }) {
         <VerdictPanel state={state} onRetry={retry} onPoint={setActive} onShow={show} />
       </aside>
       <article className="flex flex-col gap-4 lg:order-1">
+        {/* In the wide column: the drafts need room to be read */}
+        <ApplyPanel jobId={job.job_id} />
         {state.highlights.length > 0 && <Legend />}
         <AdText job={job} highlights={state.highlights} active={active} />
       </article>

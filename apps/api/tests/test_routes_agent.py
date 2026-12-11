@@ -53,6 +53,7 @@ async def test_a_run_streams_its_steps_and_pauses_for_approval(
     approval = stream[-1][1]
     assert approval["tool"] == "save_application"
     assert approval["drafts"]["cv"].startswith("# Sam Doe")
+    assert Decimal(approval["cost_usd"]) > 0
     assert await session.scalar(select(Application)) is None  # nothing written yet
     assert job_id not in agent._busy  # released when the stream ended
 
