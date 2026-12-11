@@ -24,6 +24,7 @@ class Purpose(StrEnum):
     RERANK = "rerank"  # score the top search candidates against the CV
     SKILL_NAMES = "skill_names"  # merge names of the same skill, for skill gaps
     APPLY_AGENT = "apply_agent"  # the apply agent choosing its next step (tool calls)
+    FACT_CHECK = "fact_check"  # is every sentence of a draft backed by the CV?
     TRY_IT = "try_it"
 
     @property

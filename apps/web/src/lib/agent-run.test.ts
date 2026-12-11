@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { applyReducer, initialApply, type ApplyAction, type ApplyState } from "./agent-run";
-import type { AgentEvent, AgentRun, AgentStep } from "./types";
+import {
+  applyReducer,
+  initialApply,
+  segments,
+  unverified,
+  type ApplyAction,
+  type ApplyState,
+} from "./agent-run";
+import type { AgentEvent, AgentRun, AgentStep, CheckedUnit, FactCheck } from "./types";
 
 const step = (name: string, ok = true): AgentStep => ({ name, arguments: {}, ok, result: "…" });
 const drafts = { cv: "# Sam Doe", letter: "Dear team" };
@@ -18,6 +25,7 @@ function savedRun(overrides: Partial<AgentRun>): AgentRun {
     status: "running",
     steps: [],
     drafts: { cv: null, letter: null },
+    checks: {},
     pending_tool: null,
     message: null,
     error: null,
@@ -42,7 +50,7 @@ describe("applyReducer", () => {
     const paused = play(
       events([
         { event: "tool", data: step("tailor_cv") },
-        { event: "approval", data: { tool: "save_application", drafts, cost_usd: "0.0357" } },
+        { event: "approval", data: { tool: "save_application", drafts, checks: {}, cost_usd: "0.0357" } },
       ]),
       state,
     );
@@ -92,5 +100,53 @@ describe("applyReducer", () => {
       ...events([{ event: "error", data: { message: "stopped: step limit (12) reached", cost_usd: "0.21" } }]),
     ]);
     expect(state).toMatchObject({ phase: "error", error: "stopped: step limit (12) reached", cost: "0.21" });
+  });
+});
+
+const unit = (start: number, end: number, verdict: CheckedUnit["verdict"]): CheckedUnit => ({
+  text: "",
+  start,
+  end,
+  verdict,
+  cv_quotes: [],
+  reason: "",
+});
+const factCheck = (units: CheckedUnit[], error: string | null = null): FactCheck => ({
+  units,
+  model: "gpt-6-luna",
+  cost_usd: "0.001",
+  error,
+});
+
+describe("segments", () => {
+  it("cuts the draft at its units, keeping the text between them", () => {
+    const text = "Hello,\nI built X. I led Y.";
+    const parts = segments(text, [unit(18, 26, "unsupported"), unit(7, 16, "supported")]);
+    expect(parts).toEqual([
+      { text: "Hello,\n", unit: null },
+      { text: "I built X", unit: 1 },
+      { text: ". ", unit: null },
+      { text: "I led Y.", unit: 0 },
+    ]);
+    expect(parts.map((p) => p.text).join("")).toBe(text);
+  });
+
+  it("shows a unit that doesn't fit as plain text instead of dropping text", () => {
+    const parts = segments("Short.", [unit(0, 99, "supported")]);
+    expect(parts).toEqual([{ text: "Short.", unit: null }]);
+  });
+});
+
+describe("unverified", () => {
+  it("counts unsupported claims, and each unchecked draft once", () => {
+    const drafts = { cv: "cv", letter: "letter" };
+    expect(unverified(drafts, {})).toBe(2);
+    expect(
+      unverified(drafts, {
+        cv: factCheck([unit(0, 1, "supported")]),
+        letter: factCheck([unit(0, 1, "unsupported"), unit(1, 2, "unsupported")]),
+      }),
+    ).toBe(2);
+    expect(unverified(drafts, { cv: factCheck([], "400"), letter: factCheck([]) })).toBe(1);
   });
 });

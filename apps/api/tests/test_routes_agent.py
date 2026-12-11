@@ -54,6 +54,9 @@ async def test_a_run_streams_its_steps_and_pauses_for_approval(
     assert approval["tool"] == "save_application"
     assert approval["drafts"]["cv"].startswith("# Sam Doe")
     assert Decimal(approval["cost_usd"]) > 0
+    # Each draft's fact check, with offsets for highlighting it in the draft
+    unit = approval["checks"]["letter"]["units"][0]
+    assert approval["drafts"]["letter"][unit["start"] : unit["end"]] == unit["text"]
     assert await session.scalar(select(Application)) is None  # nothing written yet
     assert job_id not in agent._busy  # released when the stream ended
 
@@ -63,6 +66,7 @@ async def test_a_run_streams_its_steps_and_pauses_for_approval(
     assert latest["pending_tool"] == "save_application"
     assert [s["name"] for s in latest["steps"]] == [d["name"] for n, d in stream if n == "tool"]
     assert latest["drafts"]["letter"].startswith("Dear team")
+    assert latest["checks"] == approval["checks"]
 
 
 async def test_approving_saves_and_finishes(
