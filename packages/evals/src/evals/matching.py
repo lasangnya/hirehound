@@ -132,8 +132,10 @@ def build_llm(cache: ReplayCache, mode: Mode, settings: Settings) -> LlmClient:
     )
 
 
-def open_cache(folder: Path, mode: Mode, settings: Settings) -> ReplayCache:
-    path = folder / CACHE_FILE
+def open_cache(
+    folder: Path, mode: Mode, settings: Settings, file_name: str = CACHE_FILE
+) -> ReplayCache:
+    path = folder / file_name
     if mode is Mode.REPLAY:
         if not path.exists():
             raise EvalError(f"no {path}: record it first (--record, needs an API key)")

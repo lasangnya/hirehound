@@ -58,3 +58,29 @@ Replay is deterministic, so there is no tolerance: any drop is a real change.
 `export_real` keeps existing ads and never touches `labels.csv`: label new
 jobs there. `labelled_by` is `claude` for draft labels and `user` once you've
 checked them.
+
+## Letter eval
+
+```sh
+uv run python -m evals.letters                    # synthetic set, replayed: no key, $0
+uv run python -m evals.letters --record           # real models (~$0.19); updates letters-replay.json
+uv run python -m evals.letters --write-baseline   # save the scores under "synthetic-letters"
+uv run python -m evals.letters --check            # exit 1 below the baseline (CI)
+```
+
+For every pick in the set, the app's own writing flow (`fact_check.write_checked`:
+write, fact-check, redraft once) writes a cover letter from `cv.txt`. Then:
+
+- **The judge** (`judge.py`, strong model) grades each letter 1 to 5 on four
+  criteria with fixed anchors: grounded, specific, tone, form.
+- **Code checks** beside it: no sentence left flagged by the fact check,
+  200 to 300 words, none of a list of stock phrases.
+- **Judge calibration:** `letter-calibration/*.md` are hand-written letters,
+  each a copy of a good one (`defect: none`) with one planted defect
+  (`defect: grounded | specific | tone | form`). The judge must score each
+  one below its good twin on that criterion. A judge that stops catching
+  invented facts fails CI, so its letter scores can't quietly be trusted.
+
+A good letter must really be good: the judge scored my first hand-written
+ones 3/5 on grounded for small embellishments ("so every change was checked
+before it shipped"). Keep every sentence of a good letter a plain CV fact.

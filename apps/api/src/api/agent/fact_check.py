@@ -18,6 +18,7 @@ backs the sentence. Its quotes are shown to the user next to the sentence.
 
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -25,6 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from api.agent.drafting import Draft
 from api.llm import LlmClient, LlmError, Message, Purpose
 from api.quotes import QuoteSource
 
@@ -232,3 +234,38 @@ def fix_notes(check: FactCheck) -> str:
         "A fact check found these sentences not backed by the CV. Rewrite them "
         "using only what the CV says, or leave them out:\n" + "\n".join(lines)
     )
+
+
+Write = Callable[[str], Awaitable[Draft]]  # notes -> a draft
+Spend = Callable[[Decimal], None]
+
+
+@dataclass(frozen=True)
+class CheckedDraft:
+    text: str
+    check: FactCheck
+    redrafted: bool
+
+
+async def write_checked(
+    llm: LlmClient, kind: DraftKind, cv_text: str, notes: str, write: Write, spend: Spend
+) -> CheckedDraft:
+    """Write, fact-check; if a sentence isn't backed by the CV, redraft once
+    with those sentences named, and check again. What's still unsupported is
+    returned, not hidden: the user decides at approval. Used by the agent's
+    draft tools and by the letter eval, so the eval measures this exact flow.
+
+    `spend` is told every cost as it happens, so a writing error halfway
+    still leaves the earlier calls counted. LlmErrors from the writer propagate.
+    """
+    draft = await write(notes)
+    spend(draft.cost_usd)
+    check = await check_draft(llm, kind, draft.text, cv_text)
+    spend(check.cost_usd)
+    if not check.unsupported:
+        return CheckedDraft(draft.text, check, redrafted=False)
+    draft = await write(f"{notes}\n\n{fix_notes(check)}".strip())
+    spend(draft.cost_usd)
+    check = await check_draft(llm, kind, draft.text, cv_text)
+    spend(check.cost_usd)
+    return CheckedDraft(draft.text, check, redrafted=True)

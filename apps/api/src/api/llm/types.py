@@ -25,6 +25,7 @@ class Purpose(StrEnum):
     SKILL_NAMES = "skill_names"  # merge names of the same skill, for skill gaps
     APPLY_AGENT = "apply_agent"  # the apply agent choosing its next step (tool calls)
     FACT_CHECK = "fact_check"  # is every sentence of a draft backed by the CV?
+    LETTER_JUDGE = "letter_judge"  # evals: grade a cover letter against a rubric
     TRY_IT = "try_it"
 
     @property
@@ -32,7 +33,11 @@ class Purpose(StrEnum):
         return _STRONG_PURPOSES.get(self, Tier.SMALL)
 
 
-_STRONG_PURPOSES = {Purpose.CV_TAILOR: Tier.STRONG, Purpose.COVER_LETTER: Tier.STRONG}
+_STRONG_PURPOSES = {
+    Purpose.CV_TAILOR: Tier.STRONG,
+    Purpose.COVER_LETTER: Tier.STRONG,
+    Purpose.LETTER_JUDGE: Tier.STRONG,  # a judge should be at least as strong as the writer
+}
 
 
 class ToolCall(BaseModel):
