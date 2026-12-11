@@ -47,6 +47,7 @@ from api.llm.types import (
     ProviderResponse,
     Purpose,
     Tier,
+    ToolSpec,
 )
 from api.models import LlmCallStatus
 
@@ -128,6 +129,17 @@ class LlmClient:
         """Free text (e.g. a cover letter draft)."""
         return await self._run(purpose, messages, None)
 
+    async def chat(
+        self, purpose: Purpose, messages: Sequence[Message], tools: Sequence[ToolSpec]
+    ) -> LlmResult[Message]:
+        """One turn with tools: the result is the assistant's message, with the
+        tool calls it asks for (if any). Running them is the caller's job.
+        The calls' arguments are not validated here: the caller checks them
+        against each tool's model and reports errors back to the model."""
+        if not tools:
+            raise ValueError("chat() needs at least one tool; use generate_text() instead")
+        return await self._run(purpose, messages, None, tools)
+
     async def embed(self, purpose: Purpose, texts: Sequence[str]) -> EmbedResult:
         """One vector per text, in order, from the embedding model.
 
@@ -165,7 +177,11 @@ class LlmClient:
             )
 
     async def _run(
-        self, purpose: Purpose, messages: Sequence[Message], schema: type[Any] | None
+        self,
+        purpose: Purpose,
+        messages: Sequence[Message],
+        schema: type[Any] | None,
+        tools: Sequence[ToolSpec] = (),
     ) -> LlmResult[Any]:
         await self._check_budget()
 
@@ -177,7 +193,7 @@ class LlmClient:
         for index, model in enumerate(models):
             is_fallback = index > 0
             try:
-                return await self._with_repair(purpose, model, messages, schema, is_fallback)
+                return await self._with_repair(purpose, model, messages, schema, tools, is_fallback)
             except LlmError as error:
                 if not error.fallback_useful or is_fallback or len(models) == 1:
                     raise
@@ -190,6 +206,7 @@ class LlmClient:
         model: str,
         messages: Sequence[Message],
         schema: type[Any] | None,
+        tools: Sequence[ToolSpec],
         is_fallback: bool,
     ) -> LlmResult[Any]:
         """Call once; if the output fails validation, show the model its errors once."""
@@ -198,8 +215,9 @@ class LlmClient:
         for round_number in (1, 2):
             try:
                 attempt = functools.partial(
-                    self._attempt, purpose, model, conversation, schema, is_fallback, totals
-                )
+                    self._attempt, purpose, model, conversation, schema, tools, is_fallback,
+                    totals,
+                )  # fmt: skip
                 value = await self._with_retries(attempt)
             except _InvalidOutput as invalid:
                 if round_number == 2:
@@ -240,16 +258,19 @@ class LlmClient:
         model: str,
         messages: Sequence[Message],
         schema: type[Any] | None,
+        tools: Sequence[ToolSpec],
         is_fallback: bool,
         totals: _Totals,
     ) -> Any:
         """One provider call, validated and logged."""
-        request = {
+        request: dict[str, Any] = {
             "model": model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": [m.as_log() for m in messages],
             "schema": schema.__name__ if schema else None,
             "max_output_tokens": self._max_output_tokens,
         }
+        if tools:
+            request["tools"] = [tool.name for tool in tools]
         ref = parse_model(model)
         provider = self._providers[ref.provider]
         started = time.monotonic()
@@ -260,6 +281,7 @@ class LlmClient:
                 schema=schema,
                 max_output_tokens=self._max_output_tokens,
                 timeout_s=self._timeout_s,
+                tools=tools,
             )
         except OutputTruncatedError as error:
             # A cut-off answer is paid for: log its tokens and cost, count it in totals
@@ -284,7 +306,9 @@ class LlmClient:
         totals.add(response, cost, latency_ms)
 
         value: Any = response.text
-        if schema is not None:
+        if tools:
+            value = Message(role="assistant", content=response.text, tool_calls=response.tool_calls)
+        elif schema is not None:
             try:
                 value = schema.model_validate_json(response.text)
             except ValidationError as error:

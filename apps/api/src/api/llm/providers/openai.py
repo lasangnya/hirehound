@@ -23,7 +23,7 @@ from api.llm.errors import (
     RefusalError,
     TransientLlmError,
 )
-from api.llm.types import EmbeddingResponse, Message, ProviderResponse
+from api.llm.types import EmbeddingResponse, Message, ProviderResponse, ToolCall, ToolSpec
 
 
 class OpenAIProvider:
@@ -50,8 +50,23 @@ class OpenAIProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         extra: dict[str, Any] = {self.token_limit_field: max_output_tokens}
+        if tools:
+            # Strict function calling: the arguments are constrained to the schema
+            extra["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": to_strict_json_schema(tool.parameters),
+                        "strict": True,
+                    },
+                }
+                for tool in tools
+            ]
         if schema is not None:
             # Structured Outputs: the API constrains the output to this schema
             extra["response_format"] = {
@@ -66,7 +81,7 @@ class OpenAIProvider:
         try:
             completion = await self._client.chat.completions.create(
                 model=model,
-                messages=[m.model_dump() for m in messages],  # type: ignore[misc]
+                messages=[to_openai_message(m) for m in messages],  # type: ignore[misc]
                 timeout=timeout_s,
                 **extra,
             )
@@ -81,6 +96,11 @@ class OpenAIProvider:
             input_tokens=usage.prompt_tokens if usage else 0,
             cached_input_tokens=(details.cached_tokens or 0) if details else 0,
             output_tokens=usage.completion_tokens if usage else 0,
+            tool_calls=[
+                ToolCall(id=call.id, name=call.function.name, arguments=call.function.arguments)
+                for call in choice.message.tool_calls or []
+                if call.type == "function"
+            ],
         )
         if choice.message.refusal:
             raise RefusalError(choice.message.refusal)
@@ -113,6 +133,23 @@ class OpenAIProvider:
             vectors=[item.embedding for item in ordered],
             input_tokens=response.usage.prompt_tokens,
         )
+
+
+def to_openai_message(message: Message) -> dict[str, Any]:
+    """Our Message -> the Chat Completions format (tool calls are nested there)."""
+    data: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        data["tool_calls"] = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.arguments},
+            }
+            for call in message.tool_calls
+        ]
+    if message.tool_call_id is not None:
+        data["tool_call_id"] = message.tool_call_id
+    return data
 
 
 def translate_error(error: openai.OpenAIError) -> LlmError:

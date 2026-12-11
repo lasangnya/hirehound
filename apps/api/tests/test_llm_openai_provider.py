@@ -16,7 +16,7 @@ from api.llm import (
 )
 from api.llm.errors import LlmError
 from api.llm.providers.openai import OpenAIProvider
-from api.llm.types import Message
+from api.llm.types import Message, ToolCall, ToolSpec
 
 
 class Skills(BaseModel):
@@ -159,3 +159,54 @@ async def test_cut_off_output_keeps_its_usage_for_the_cost_log() -> None:
     cut = raised.value.response
     assert (cut.input_tokens, cut.output_tokens) == (120, 30)
     assert "reasoning included" in str(raised.value)
+
+
+class LookUp(BaseModel):
+    query: str
+
+
+def tool_call_completion() -> dict[str, Any]:
+    body = completion(content=None, finish_reason="tool_calls")
+    body["choices"][0]["message"]["tool_calls"] = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "look_up", "arguments": '{"query": "Kotlin"}'},
+        }
+    ]
+    return body
+
+
+async def test_tools_are_sent_strict_and_calls_are_read() -> None:
+    seen: list[httpx2.Request] = []
+    provider = provider_returning(200, tool_call_completion(), seen)
+    earlier_call = ToolCall(id="call_0", name="look_up", arguments='{"query": "Compose"}')
+
+    response = await provider.complete(
+        model="gpt-6-luna",
+        messages=[
+            Message(role="user", content="hi"),
+            Message(role="assistant", content="", tool_calls=[earlier_call]),
+            Message(role="tool", content="3 results", tool_call_id="call_0"),
+        ],
+        schema=None,
+        max_output_tokens=500,
+        timeout_s=5,
+        tools=[ToolSpec(name="look_up", description="Search", parameters=LookUp)],
+    )
+
+    body = json.loads(seen[0].content)
+    [tool] = body["tools"]
+    assert tool["type"] == "function"
+    assert tool["function"]["name"] == "look_up"
+    assert tool["function"]["strict"] is True
+    assert tool["function"]["parameters"]["additionalProperties"] is False
+    # Tool calls and results go in the Chat Completions shape
+    assert body["messages"][1]["tool_calls"][0]["function"]["name"] == "look_up"
+    assert body["messages"][2] == {"role": "tool", "content": "3 results", "tool_call_id": "call_0"}
+    assert "tool_calls" not in body["messages"][0]
+
+    assert response.text == ""
+    assert response.tool_calls == [
+        ToolCall(id="call_1", name="look_up", arguments='{"query": "Kotlin"}')
+    ]

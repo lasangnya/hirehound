@@ -20,7 +20,7 @@ from api.llm import (
 from api.llm.call_log import CallRecord
 from api.llm.client import build_providers
 from api.llm.pricing import UnknownModelPriceError
-from api.llm.types import EmbeddingResponse, ProviderResponse
+from api.llm.types import EmbeddingResponse, ProviderResponse, ToolCall, ToolSpec
 from api.models import LlmCallStatus
 
 SMALL, STRONG, FALLBACK = "gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra"
@@ -36,9 +36,10 @@ class FakeProvider:
 
     name = "fake"
 
-    def __init__(self, *script: str | Exception) -> None:
+    def __init__(self, *script: str | ProviderResponse | Exception) -> None:
         self.script = list(script)
         self.calls: list[tuple[str, list[Message]]] = []
+        self.tools: list[list[str]] = []  # tool names sent with each call
 
     async def complete(
         self,
@@ -48,11 +49,15 @@ class FakeProvider:
         schema: type[BaseModel] | None,
         max_output_tokens: int,
         timeout_s: float,
+        tools: Sequence[ToolSpec] = (),
     ) -> ProviderResponse:
         self.calls.append((model, list(messages)))
+        self.tools.append([tool.name for tool in tools])
         step = self.script.pop(0)
         if isinstance(step, Exception):
             raise step
+        if isinstance(step, ProviderResponse):
+            return step
         return ProviderResponse(text=step, input_tokens=1000, output_tokens=100)
 
     async def embed(
@@ -340,3 +345,36 @@ async def test_cut_off_output_is_logged_with_its_cost_then_falls_back() -> None:
     )
     # gpt-6-luna: 2000 * $0.10 + 4096 * $0.50 per 1M = $0.002248, paid although it failed
     assert first.cost_usd == Decimal("0.002248")
+
+
+class LookUp(BaseModel):
+    query: str
+
+
+async def test_chat_returns_the_tool_calls_without_running_them() -> None:
+    call = ToolCall(id="call_1", name="look_up", arguments='{"query": "Kotlin"}')
+    provider = FakeProvider(
+        ProviderResponse(text="", tool_calls=[call], input_tokens=1000, output_tokens=100)
+    )
+    client, log, _ = make_client(provider)
+    tools = [ToolSpec(name="look_up", description="Search", parameters=LookUp)]
+
+    result = await client.chat(Purpose.APPLY_AGENT, MESSAGES, tools)
+
+    assert result.value == Message(role="assistant", content="", tool_calls=[call])
+    assert result.model == SMALL  # the agent's own steps use the small model
+    assert provider.tools == [["look_up"]]
+    [record] = log.records
+    assert record.request is not None and record.request["tools"] == ["look_up"]
+
+
+async def test_chat_without_tools_is_a_mistake() -> None:
+    client, _, _ = make_client(FakeProvider())
+
+    with pytest.raises(ValueError, match="at least one tool"):
+        await client.chat(Purpose.APPLY_AGENT, MESSAGES, [])
+
+
+def test_plain_messages_log_as_before() -> None:
+    """The eval replay cache hashes as_log(): a plain message must not gain keys."""
+    assert Message(role="user", content="hi").as_log() == {"role": "user", "content": "hi"}
