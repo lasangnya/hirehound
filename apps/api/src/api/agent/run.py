@@ -25,7 +25,9 @@ from api.agent.loop import (
     Finished,
     Limits,
     RunStateError,
+    Thinking,
     ToolRan,
+    ToolStarted,
     advance,
     start_run,
     unanswered_calls,
@@ -40,6 +42,10 @@ PREVIEW_CHARS = 300  # of each tool result; drafts are printed whole at approval
 
 def print_event(event: AgentEvent) -> None:
     match event:
+        case Thinking():
+            print("\n… thinking", flush=True)
+        case ToolStarted(name=name):
+            print(f"… {name}", flush=True)
         case ToolRan(name=name, arguments=arguments, ok=ok, result=result):
             mark = "✓" if ok else "✗"
             args = f" {arguments}" if arguments else ""

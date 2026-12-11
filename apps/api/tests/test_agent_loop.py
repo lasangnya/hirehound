@@ -20,8 +20,12 @@ from api.agent.loop import (
     Finished,
     Limits,
     RunStateError,
+    Thinking,
     ToolRan,
+    ToolStarted,
     advance,
+    final_message,
+    history,
     start_run,
 )
 from api.cv.profiles import save_active_profile
@@ -158,7 +162,9 @@ async def test_approval_saves_the_drafts_and_the_agent_finishes(session: AsyncSe
         advance(session, client(provider), reloaded, LIMITS, decision=Decision(approved=True))
     )
 
-    saved, done = events
+    started, saved, thinking, done = events
+    assert started == ToolStarted("save_application", {})
+    assert thinking == Thinking(step=6)
     assert isinstance(saved, ToolRan) and saved.name == "save_application" and saved.ok
     assert isinstance(done, Finished) and done.message == "Your drafts lead with Kotlin."
     assert reloaded.status is AgentRunStatus.DONE
@@ -186,7 +192,7 @@ async def test_a_rejection_goes_back_to_the_agent_with_the_reason(
         )
     )  # fmt: skip
 
-    rejected = events[0]
+    rejected = events[0]  # no ToolStarted: a rejected tool doesn't run
     assert isinstance(rejected, ToolRan) and not rejected.ok
     assert "shorter letter please" in rejected.result
     # The model saw the rejection, redrafted, and asked again with the new letter
@@ -214,7 +220,7 @@ async def test_a_run_stopped_mid_step_runs_the_open_call_first(session: AsyncSes
 
     events = await collect(advance(session, client(provider), run, LIMITS))
 
-    assert [type(e) for e in events] == [ToolRan, Finished]
+    assert [type(e) for e in events] == [ToolStarted, ToolRan, Thinking, Finished]
     assert len(provider.agent_calls) == 1  # the open call ran without asking the model again
 
 
@@ -247,7 +253,7 @@ async def test_saving_without_drafts_is_refused_by_the_tool(session: AsyncSessio
         advance(session, client(provider), run, LIMITS, decision=Decision(approved=True))
     )
 
-    result = events[0]
+    result = events[1]
     assert isinstance(result, ToolRan) and not result.ok
     assert "call tailor_cv and draft_cover_letter first" in result.result
 
@@ -269,7 +275,7 @@ async def test_a_sent_application_is_not_overwritten(session: AsyncSession) -> N
         advance(session, client(provider), run, LIMITS, decision=Decision(approved=True))
     )
 
-    result = events[0]
+    result = events[1]
     assert isinstance(result, ToolRan) and "already 'applied'" in result.result
     application = await session.scalar(select(Application))
     assert application is not None and application.cover_letter == "sent letter"
@@ -314,3 +320,18 @@ async def test_decisions_only_answer_a_waiting_run(session: AsyncSession) -> Non
     await collect(advance(session, client(provider), run, LIMITS))
     with pytest.raises(RunStateError, match="is done"):
         await collect(advance(session, client(provider), run, LIMITS))
+
+
+async def test_history_rebuilds_the_steps_from_the_saved_run(session: AsyncSession) -> None:
+    profile, job = await setup(session)
+    provider = AgentProvider(call("send_email"), *FULL_SCRIPT, "All set.")
+    run = await start_run(session, profile, job)
+    live = [e for e in await collect(advance(session, client(provider), run, LIMITS))]
+    live += await collect(
+        advance(session, client(provider), run, LIMITS, decision=Decision(approved=False))
+    )
+
+    messages = [Message.model_validate(m) for m in run.messages]
+    assert history(messages) == [e for e in live if isinstance(e, ToolRan)]
+    assert [(s.name, s.ok) for s in history(messages)][-1] == ("save_application", False)
+    assert final_message(messages) == "All set."
