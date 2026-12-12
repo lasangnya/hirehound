@@ -1,5 +1,6 @@
-"""Fetch fresh jobs and store them: the Bundesagentur search, then each
-company job board you follow (Greenhouse, Lever, Ashby). One pass per call.
+"""Fetch fresh jobs and store them: the Bundesagentur search, each company
+job board you follow (Greenhouse, Lever, Ashby), and the LinkedIn alert
+emails in your Gmail label (as leads). One pass per call.
 
     uv run python -m api.sources.fetch
 
@@ -19,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.config import Board, Settings, get_settings
 from api.db import get_sessionmaker
 from api.models import IngestRun, Job, JobSource, RunStatus
-from api.sources import boards
+from api.sources import boards, linkedin_alerts
 from api.sources.bundesagentur import BundesagenturClient, BundesagenturError, to_job
+from api.sources.gmail import GmailClient, GmailCredentials, GmailError
 from api.sources.store import save_job, upsert_job
 
 logger = logging.getLogger(__name__)
@@ -160,6 +162,76 @@ async def fetch_board(
     return run
 
 
+async def fetch_linkedin_alerts(
+    session: AsyncSession, client: GmailClient, *, label: str, days: int, limit: int
+) -> IngestRun:
+    """The alert emails in `label` from the last `days` days -> leads. A job
+    that was clipped already (same LinkedIn number) isn't made a lead again."""
+    query = {"label": label, "days": days}
+    run = IngestRun(source=JobSource.LINKEDIN_EMAIL, status=RunStatus.RUNNING, query=query)
+    run.fetched = run.new = run.updated = run.unchanged = run.skipped = run.failed = 0
+    session.add(run)
+    await session.commit()
+
+    try:
+        label_id = await client.label_id(label)
+        async for message in client.messages(label_id, days=days, limit=limit):
+            html = message.html()
+            cards = linkedin_alerts.parse_alert(html) if html else []
+            if not cards:
+                logger.warning("gmail message %s: no LinkedIn jobs found in it", message.id)
+                run.failed += 1  # not an alert, or the email's layout changed
+                continue
+            received = linkedin_alerts.received_at(message.internalDate)
+            for card in cards:
+                run.fetched += 1
+                try:
+                    job = linkedin_alerts.card_to_job(card, message_id=message.id,
+                                                      received=received)  # fmt: skip
+                except ValueError as error:
+                    logger.warning("skipping a card in message %s: %s", message.id, error)
+                    run.failed += 1
+                    continue
+                if await _clipped(session, job.source_id):
+                    run.skipped += 1  # already a full job
+                    continue
+                match await save_job(session, job):
+                    case "new":
+                        run.new += 1
+                    case "updated":
+                        run.updated += 1
+                    case "unchanged":
+                        run.unchanged += 1
+                await session.commit()
+    except GmailError as error:
+        run.status, run.error = RunStatus.ERROR, str(error)
+    else:
+        run.status = RunStatus.OK
+    run.finished_at = func.now()
+    await session.commit()
+    await session.refresh(run)
+    return run
+
+
+async def _clipped(session: AsyncSession, source_id: str) -> bool:
+    found = await session.scalar(
+        select(Job.id).where(Job.source == JobSource.CLIP, Job.source_id == source_id)
+    )
+    return found is not None
+
+
+def gmail_credentials(settings: Settings) -> GmailCredentials | None:
+    """None until Gmail is set up (docs/GMAIL.md): then the alerts are skipped."""
+    if not (settings.gmail_client_id and settings.gmail_client_secret
+            and settings.gmail_refresh_token and settings.gmail_label):  # fmt: skip
+        return None
+    return GmailCredentials(
+        client_id=settings.gmail_client_id,
+        client_secret=settings.gmail_client_secret,
+        refresh_token=settings.gmail_refresh_token,
+    )
+
+
 async def run_once(settings: Settings) -> list[IngestRun]:
     """One pass over every source, logged. Used by main() and the worker."""
     query = SearchQuery.from_settings(settings)
@@ -178,9 +250,20 @@ async def run_once(settings: Settings) -> list[IngestRun]:
                         english_only=settings.jobs_english_only,
                     )  # fmt: skip
                 )
+    if (credentials := gmail_credentials(settings)) and settings.gmail_label:
+        async with GmailClient(credentials) as gmail, get_sessionmaker()() as session:
+            runs.append(
+                await fetch_linkedin_alerts(
+                    session,
+                    gmail,
+                    label=settings.gmail_label,
+                    days=settings.gmail_days,
+                    limit=settings.gmail_max_messages,
+                )  # fmt: skip
+            )
     for run in runs:
         name = run.source.value
-        if run.source is not JobSource.BUNDESAGENTUR:
+        if "board" in run.query:
             name += f" {run.query['board']}"
         logger.info(
             "%s %s: %d fetched, %d new, %d updated, %d unchanged, %d skipped, %d failed",

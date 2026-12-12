@@ -48,6 +48,17 @@ async def get_job(job_id: uuid.UUID, session: Annotated[AsyncSession, Depends(ge
     return job
 
 
+async def get_full_job(job: Annotated[Job, Depends(get_job)]) -> Job:
+    """A job with its ad. A lead from a LinkedIn alert has only the email's few
+    lines: a verdict or drafts from those would be guesses."""
+    if job.source is JobSource.LINKEDIN_EMAIL:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "this job is a lead from a LinkedIn alert: open it and clip the ad first",
+        )
+    return job
+
+
 class BlockOut(BaseModel):
     kind: BlockKind
     start: int
@@ -117,7 +128,7 @@ async def job_detail(job: Annotated[Job, Depends(get_job)]) -> JobDetailOut:
 
 @router.get("/jobs/{job_id}/verdict", response_class=EventSourceResponse)
 async def job_verdict(
-    job: Annotated[Job, Depends(get_job)],
+    job: Annotated[Job, Depends(get_full_job)],
     profile: Annotated[Profile, Depends(active_profile)],
     session: Annotated[AsyncSession, Depends(get_session)],
     llm: Annotated[LlmClient, Depends(get_llm)],

@@ -56,7 +56,7 @@ from api.db import get_session
 from api.llm import LlmClient, Message
 from api.models import AgentRun, AgentRunStatus, Job, Profile
 from api.routes.deps import active_profile, get_llm
-from api.routes.jobs import get_job
+from api.routes.jobs import get_full_job, get_job
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -155,7 +155,7 @@ def not_busy(job_id: uuid.UUID) -> None:
         raise HTTPException(status.HTTP_409_CONFLICT, "the agent is already working on this job")
 
 
-async def startable_job(job: Annotated[Job, Depends(get_job)]) -> Job:
+async def startable_job(job: Annotated[Job, Depends(get_full_job)]) -> Job:
     not_busy(job.id)
     return job
 
