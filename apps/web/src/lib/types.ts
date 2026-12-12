@@ -234,3 +234,15 @@ export interface ApplicationDetail extends Application {
   tailored_cv: string; // Markdown
   cover_letter: string;
 }
+
+/** A job from a LinkedIn alert email, not clipped yet. Mirrors apps/api/src/api/routes/leads.py. */
+export interface Lead {
+  job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  remote: "remote" | "hybrid" | "on_site" | "unknown";
+  url: string;
+  received_at: string | null;
+  notes: string[];
+}

@@ -42,8 +42,9 @@ async def clip(
     llm: Annotated[LlmClient, Depends(get_llm)],
 ) -> ClipOut:
     job_in = clip_to_job(body)
-    await promote_lead(session, job_in)  # a lead from a LinkedIn alert becomes this job
-    created = await upsert_job(session, job_in)
+    # A lead from a LinkedIn alert becomes this job: new to the user as a full ad
+    promoted = await promote_lead(session, job_in)
+    created = await upsert_job(session, job_in) or promoted
     job = (
         await session.scalars(
             select(Job).where(Job.source == job_in.source, Job.source_id == job_in.source_id)

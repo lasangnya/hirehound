@@ -4,7 +4,7 @@
 
 Open-source job copilot. It finds fresh job ads, explains why each one fits your CV (with quotes from the ad), shows your skill gaps, and helps you apply with a tailored CV and cover letter, only with your approval.
 
-> **Status:** early development. It fetches jobs from the Bundesagentur für Arbeit and from the Greenhouse, Lever and Ashby boards of companies you follow, clips ads from any page, ranks them against your CV with quoted reasons, drafts a fact-checked CV and cover letter with your approval, and tracks your applications. Matching and letter quality are measured with evals in CI. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
+> **Status:** early development. It fetches jobs from the Bundesagentur für Arbeit and from the Greenhouse, Lever and Ashby boards of companies you follow, lists the jobs in your LinkedIn alert emails (Gmail, read-only; [setup](docs/GMAIL.md)), clips ads from any page, ranks them against your CV with quoted reasons, drafts a fact-checked CV and cover letter with your approval, and tracks your applications. Matching and letter quality are measured with evals in CI. Progress is tracked in [docs/TASKS.md](docs/TASKS.md).
 
 ## What it will do
 

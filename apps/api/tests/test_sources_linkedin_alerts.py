@@ -166,7 +166,7 @@ async def test_a_clip_turns_the_lead_into_a_full_job(session: AsyncSession) -> N
     clip = clip_to_job(ClipIn(url="https://www.linkedin.com/jobs/view/4100000001/?trk=a",
                               title="Android Engineer", company="Example Mobility GmbH",
                               text="The full ad, as the page showed it. " * 10))  # fmt: skip
-    await promote_lead(session, clip)
+    assert await promote_lead(session, clip)
     await upsert_job(session, clip)
     await session.commit()
 

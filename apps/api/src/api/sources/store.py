@@ -55,18 +55,21 @@ async def save_job(session: AsyncSession, job: JobIn) -> Literal["new", "updated
     return "new" if await upsert_job(session, job) else "updated"
 
 
-async def promote_lead(session: AsyncSession, job: JobIn) -> None:
+async def promote_lead(session: AsyncSession, job: JobIn) -> bool:
     """A clip of a job that is a lead from a LinkedIn alert (same "linkedin:<n>"
     id) turns that lead into the clipped job, so it stays one row (and keeps
-    its id, so links to it still work). Call before upserting the clip."""
+    its id, so links to it still work). Call before upserting the clip.
+    True if a lead was promoted: for the user, the ad is saved for the first time."""
     if job.source is not JobSource.CLIP:
-        return
+        return False
     lead = await session.scalar(
         select(Job).where(Job.source == JobSource.LINKEDIN_EMAIL, Job.source_id == job.source_id)
     )
     clipped = await session.scalar(
         select(Job.id).where(Job.source == JobSource.CLIP, Job.source_id == job.source_id)
     )
-    if lead is not None and clipped is None:
-        lead.source = JobSource.CLIP  # the upsert then finds it and fills in the ad
-        await session.flush()
+    if lead is None or clipped is not None:
+        return False
+    lead.source = JobSource.CLIP  # the upsert then finds it and fills in the ad
+    await session.flush()
+    return True
