@@ -30,7 +30,7 @@ from api.llm import (
     build_llm_client,
 )
 from api.matching.chunking import chunk_ad, embedding_text
-from api.models import EMBEDDING_DIMENSIONS, Job, JobChunk
+from api.models import EMBEDDING_DIMENSIONS, Job, JobChunk, JobSource
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,8 @@ async def index_pending(session: AsyncSession, llm: LlmClient, limit: int = 500)
     pending = await session.scalars(
         select(Job.id)
         .where(or_(Job.indexed_at.is_(None), Job.indexed_at < Job.updated_at))
+        # Leads from LinkedIn alerts have no ad text: nothing to match until clipped
+        .where(Job.source != JobSource.LINKEDIN_EMAIL)
         .order_by(Job.posted_at.desc().nulls_last())
         .limit(limit)
     )

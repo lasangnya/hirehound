@@ -1,7 +1,11 @@
+import { Suspense } from "react";
+
 import { JobFeed } from "@/components/job-feed";
+import { Leads } from "@/components/leads";
 
 /** A Server Component (the default in the App Router): rendered on the server,
- * sends no JavaScript of its own. The interactive part is <JobFeed />. */
+ * sends no JavaScript of its own. The interactive part is <JobFeed />; the
+ * leads from LinkedIn alerts stream in below it (they need the API). */
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
@@ -12,6 +16,9 @@ export default function Home() {
         </p>
       </header>
       <JobFeed />
+      <Suspense fallback={null}>
+        <Leads />
+      </Suspense>
     </main>
   );
 }

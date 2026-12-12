@@ -90,6 +90,15 @@ class Settings(BaseSettings):
     jobs_board_locations: list[str] = ["Berlin", "Munich", "München", "Hamburg", "Frankfurt",
                                        "Cologne", "Köln", "Stuttgart", "Bremen"]  # fmt: skip
 
+    # --- LinkedIn job alert emails, read from Gmail (read-only; see docs/GMAIL.md).
+    # Off until all three secrets and the label are set.
+    gmail_client_id: str | None = None
+    gmail_client_secret: SecretStr | None = None
+    gmail_refresh_token: SecretStr | None = None  # from `python -m api.sources.gmail_auth`
+    gmail_label: str | None = None  # the label a Gmail filter puts LinkedIn alerts in
+    gmail_days: int = Field(default=7, ge=1, le=60)  # look at alerts this recent
+    gmail_max_messages: int = Field(default=50, ge=1, le=500)
+
     # --- Apply agent (see api/agent): limits per run, so a confused model
     # can't loop forever or spend much
     agent_max_steps: int = Field(default=12, ge=1, le=50)  # model turns
@@ -109,6 +118,10 @@ class Settings(BaseSettings):
         "llm_fallback_model",
         "jobs_location",
         "match_german_level",
+        "gmail_client_id",
+        "gmail_client_secret",
+        "gmail_refresh_token",
+        "gmail_label",
         mode="before",
     )
     @classmethod

@@ -21,7 +21,7 @@ from api.matching.indexing import index_job
 from api.models import Job
 from api.routes.deps import get_llm
 from api.sources.clip import ClipIn, clip_to_job
-from api.sources.store import upsert_job
+from api.sources.store import promote_lead, upsert_job
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,9 @@ async def clip(
     llm: Annotated[LlmClient, Depends(get_llm)],
 ) -> ClipOut:
     job_in = clip_to_job(body)
-    created = await upsert_job(session, job_in)
+    # A lead from a LinkedIn alert becomes this job: new to the user as a full ad
+    promoted = await promote_lead(session, job_in)
+    created = await upsert_job(session, job_in) or promoted
     job = (
         await session.scalars(
             select(Job).where(Job.source == job_in.source, Job.source_id == job_in.source_id)
