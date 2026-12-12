@@ -1,7 +1,7 @@
 """Database tables. Change a model, then: uv run alembic revision --autogenerate -m "..."."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -370,7 +370,10 @@ class Application(Base):
     status: Mapped[ApplicationStatus] = mapped_column(text_enum(ApplicationStatus))
     tailored_cv: Mapped[str] = mapped_column(Text)  # Markdown
     cover_letter: Mapped[str] = mapped_column(Text)
-    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A calendar date, not an instant: "applied on 3 Dec" must not move a day
+    # with the time zone. Set when the user marks it applied.
+    applied_on: Mapped[date | None]
+    notes: Mapped[str | None] = mapped_column(Text)  # the user's own, e.g. "call on Tue"
     created_at: Mapped[datetime] = created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -205,3 +205,32 @@ export type AgentEvent =
   | { event: "approval"; data: { tool: string; drafts: Drafts; checks: Checks; cost_usd: string } }
   | { event: "done"; data: { message: string; cost_usd: string } }
   | { event: "error"; data: { message: string; cost_usd: string | null } };
+
+/** The tracker. Mirrors apps/api/src/api/routes/applications.py. */
+export type ApplicationStatus =
+  | "ready"
+  | "applied"
+  | "interview"
+  | "offer"
+  | "rejected"
+  | "withdrawn";
+
+export interface Application {
+  id: string;
+  job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  score: number | null;
+  status: ApplicationStatus;
+  applied_on: string | null; // YYYY-MM-DD
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApplicationDetail extends Application {
+  tailored_cv: string; // Markdown
+  cover_letter: string;
+}
