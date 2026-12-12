@@ -42,7 +42,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Fact check: every claim in a letter must appear in the CV — the tailored CV too; one automatic redraft, then flagged sentences are highlighted and approving them is a deliberate click
 - [x] Letter-quality eval with an LLM judge, added to CI — 12 letters judged on 4 criteria (0.98), the judge itself calibrated on planted defects (6/6), replayed in CI
 - [x] Application tracker page — `/applications` grouped into to send, in progress and closed, with a status menu per row; each application's page has the approved letter and CV to copy or download, status, applied date and notes
-- [ ] Milestone: pick a job, approve the drafts, see it in the tracker
+- [x] Milestone: pick a job, approve the drafts, see it in the tracker — Rheinmetall (German ad): the 2 flagged sentences removed by a change request, clean redraft approved, in the tracker as ready to send; $0.065 for the whole run
 
 ## Phase 6: More sources and cloud
 - [ ] Greenhouse, Ashby and Lever connectors
