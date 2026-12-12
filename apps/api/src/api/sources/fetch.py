@@ -1,9 +1,11 @@
-"""Fetch fresh jobs from the Bundesagentur and store them. One run per call.
+"""Fetch fresh jobs and store them: the Bundesagentur search, then each
+company job board you follow (Greenhouse, Lever, Ashby). One pass per call.
 
     uv run python -m api.sources.fetch
 
-What to search for comes from settings (HIREHOUND_JOBS_* in .env). Each run is
-logged in ingest_runs: fetched, new, updated, unchanged, skipped, failed.
+What to fetch comes from settings (HIREHOUND_JOBS_* in .env). Each source is
+logged in ingest_runs (one row per board): fetched, new, updated, unchanged,
+skipped, failed. A failing source doesn't stop the others.
 """
 
 import asyncio
@@ -14,11 +16,12 @@ from dataclasses import asdict, dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.config import Settings, get_settings
+from api.config import Board, Settings, get_settings
 from api.db import get_sessionmaker
 from api.models import IngestRun, Job, JobSource, RunStatus
+from api.sources import boards
 from api.sources.bundesagentur import BundesagenturClient, BundesagenturError, to_job
-from api.sources.store import upsert_job
+from api.sources.store import save_job, upsert_job
 
 logger = logging.getLogger(__name__)
 
@@ -107,24 +110,91 @@ async def _stored_change_date(session: AsyncSession, refnr: str) -> str | None:
     )
 
 
-async def run_once(settings: Settings) -> IngestRun:
-    """One fetch with the configured search, logged. Used by main() and the worker."""
-    query = SearchQuery.from_settings(settings)
-    async with BundesagenturClient() as client, get_sessionmaker()() as session:
-        run = await fetch_bundesagentur(session, client, query)
-    logger.info(
-        "bundesagentur %s: %d fetched, %d new, %d updated, %d unchanged, "
-        "%d skipped (not English), %d failed",
-        run.status, run.fetched, run.new, run.updated, run.unchanged, run.skipped, run.failed,
-    )  # fmt: skip
-    if run.error:
-        logger.error("bundesagentur run failed: %s", run.error)
+async def fetch_board(
+    session: AsyncSession,
+    client: boards.BoardsClient,
+    board: Board,
+    *,
+    keep_places: list[str],
+    english_only: bool,
+) -> IngestRun:
+    """One company board: every open job, kept if in Germany (or remote in
+    Europe), stored only if new or changed. Committed per job, like the search."""
+    source = JobSource(board.ats)
+    run = IngestRun(source=source, status=RunStatus.RUNNING, query=board.model_dump())
+    run.fetched = run.new = run.updated = run.unchanged = run.skipped = run.failed = 0
+    session.add(run)
+    await session.commit()
+
+    try:
+        postings = await client.postings(board)
+    except boards.BoardError as error:
+        run.status, run.error = RunStatus.ERROR, str(error)
+    else:
+        for posting in postings:
+            run.fetched += 1
+            try:
+                mapped = boards.to_job(board, posting)
+            except ValueError as error:  # pydantic's ValidationError is one
+                logger.warning("skipping a %s job (%s): %s", board.ats, board.board, error)
+                run.failed += 1
+                continue
+            job = mapped.job
+            elsewhere = not boards.in_germany(mapped.places, mapped.countries, job.remote,
+                                              keep_places)  # fmt: skip
+            if elsewhere or (english_only and job.language != "en"):
+                run.skipped += 1
+                continue
+            match await save_job(session, job):
+                case "new":
+                    run.new += 1
+                case "updated":
+                    run.updated += 1
+                case "unchanged":
+                    run.unchanged += 1
+            await session.commit()
+        run.status = RunStatus.OK
+    run.finished_at = func.now()
+    await session.commit()
+    await session.refresh(run)
     return run
 
 
+async def run_once(settings: Settings) -> list[IngestRun]:
+    """One pass over every source, logged. Used by main() and the worker."""
+    query = SearchQuery.from_settings(settings)
+    runs: list[IngestRun] = []
+    async with BundesagenturClient() as client, get_sessionmaker()() as session:
+        runs.append(await fetch_bundesagentur(session, client, query))
+    if settings.jobs_boards:
+        async with boards.BoardsClient() as client, get_sessionmaker()() as session:
+            for board in settings.jobs_boards:
+                runs.append(
+                    await fetch_board(
+                        session,
+                        client,
+                        board,
+                        keep_places=settings.jobs_board_locations,
+                        english_only=settings.jobs_english_only,
+                    )  # fmt: skip
+                )
+    for run in runs:
+        name = run.source.value
+        if run.source is not JobSource.BUNDESAGENTUR:
+            name += f" {run.query['board']}"
+        logger.info(
+            "%s %s: %d fetched, %d new, %d updated, %d unchanged, %d skipped, %d failed",
+            name, run.status, run.fetched, run.new, run.updated, run.unchanged, run.skipped,
+            run.failed,
+        )  # fmt: skip
+        if run.error:
+            logger.error("%s run failed: %s", name, run.error)
+    return runs
+
+
 async def main() -> int:
-    run = await run_once(get_settings())
-    return 0 if run.status is RunStatus.OK else 1
+    runs = await run_once(get_settings())
+    return 0 if all(run.status is RunStatus.OK for run in runs) else 1
 
 
 if __name__ == "__main__":

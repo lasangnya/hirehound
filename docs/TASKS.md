@@ -45,7 +45,7 @@ Every task builds the real app. "(learn: ...)" marks the concept the owner learn
 - [x] Milestone: pick a job, approve the drafts, see it in the tracker — Rheinmetall (German ad): the 2 flagged sentences removed by a change request, clean redraft approved, in the tracker as ready to send; $0.065 for the whole run
 
 ## Phase 6: More sources and cloud
-- [ ] Greenhouse, Ashby and Lever connectors
+- [x] Greenhouse, Ashby and Lever connectors — companies to follow in `HIREHOUND_JOBS_BOARDS`; one request per board, ad HTML turned into text, only jobs in Germany or remote in Europe kept, unchanged jobs not rewritten; checked live on 6 public boards
 - [ ] LinkedIn alert emails via the Gmail API, read-only
 - [ ] Deduplication across sources, prefer the original ad
 - [ ] Deploy to Cloud Run with Neon or Supabase Postgres and a daily Cloud Scheduler fetch (learn: GCP basics)

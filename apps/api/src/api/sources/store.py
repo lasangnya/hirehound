@@ -1,6 +1,8 @@
 """Saving jobs: insert new ones, update the ones we already have (upsert)."""
 
-from sqlalchemy import Boolean, func, literal_column
+from typing import Literal
+
+from sqlalchemy import Boolean, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,3 +29,27 @@ async def upsert_job(session: AsyncSession, job: JobIn) -> bool:
         literal_column("(xmax = 0)", Boolean).label("inserted")
     )
     return bool((await session.execute(upsert)).scalar_one())
+
+
+# The fields that make up a job's content. `raw` isn't one: a source can
+# change its payload (a new timestamp, a field order) without changing the ad.
+_CONTENT = ("url", "title", "company", "location", "remote", "language", "seniority",
+            "salary_min", "salary_max", "salary_currency", "posted_at", "description")  # fmt: skip
+
+
+async def save_job(session: AsyncSession, job: JobIn) -> Literal["new", "updated", "unchanged"]:
+    """Upsert, but only if the ad is new or its content changed.
+
+    For sources that send every open job on every run (the job boards). Writing
+    an unchanged job would bump updated_at, and that means work and money:
+    the job is chunked and embedded again, and its cached fit verdict expires.
+    """
+    stored = await session.scalar(
+        select(Job).where(Job.source == job.source, Job.source_id == job.source_id)
+    )
+    if stored is not None:
+        incoming = job.model_dump(include=set(_CONTENT))
+        incoming["url"] = str(job.url)
+        if all(getattr(stored, name) == incoming[name] for name in _CONTENT):
+            return "unchanged"
+    return "new" if await upsert_job(session, job) else "updated"

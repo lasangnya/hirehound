@@ -10,11 +10,22 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # config.py -> api -> src -> apps/api -> apps -> repo root
 REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+class Board(BaseModel):
+    """A company's job board you follow (Greenhouse, Lever or Ashby)."""
+
+    ats: Literal["greenhouse", "lever", "ashby"]
+    # The board's name in its URL: boards.greenhouse.io/<board>, jobs.lever.co/<board>,
+    # jobs.ashbyhq.com/<board>. It goes into an API path, so only safe characters.
+    board: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+    company: str = Field(min_length=1, max_length=200)  # Lever and Ashby don't send it
+    eu: bool = False  # Lever only: the company's account is on Lever's EU instance
 
 
 class Settings(BaseSettings):
@@ -70,6 +81,14 @@ class Settings(BaseSettings):
     jobs_fetch_at: time = time(7, 0)  # daily, in jobs_timezone
     jobs_timezone: str = "Europe/Berlin"
     jobs_fetch_on_start: bool = True  # also fetch right away when the worker starts
+    # Company job boards you follow, fetched with the search above. env: JSON list,
+    # [{"ats": "greenhouse", "board": "n26", "company": "N26"}, ...]
+    jobs_boards: list[Board] = []
+    # A board lists the company's jobs everywhere: only jobs in Germany are kept
+    # (country code, "Germany" / "Deutschland", or one of these places), plus remote
+    # ones with no region or a European one
+    jobs_board_locations: list[str] = ["Berlin", "Munich", "München", "Hamburg", "Frankfurt",
+                                       "Cologne", "Köln", "Stuttgart", "Bremen"]  # fmt: skip
 
     # --- Apply agent (see api/agent): limits per run, so a confused model
     # can't loop forever or spend much
