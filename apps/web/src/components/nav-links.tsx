@@ -8,10 +8,12 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/", label: "Matches" },
   { href: "/gaps", label: "Skill gaps" },
+  { href: "/applications", label: "Tracker" },
 ] as const;
 
 function section(path: string): string {
-  return path.startsWith("/gaps") ? "/gaps" : "/"; // a job page belongs to Matches
+  const other = LINKS.find((link) => link.href !== "/" && path.startsWith(link.href));
+  return other?.href ?? "/"; // a job page belongs to Matches
 }
 
 export function CurrentNavLinks() {

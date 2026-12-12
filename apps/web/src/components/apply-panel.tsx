@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -147,9 +148,17 @@ function Body({
             <Alert>
               <Check />
               <AlertTitle>
-                {saved(state.steps)
-                  ? "Saved to your tracker as ready to send"
-                  : "Finished without saving"}
+                {saved(state.steps) ? (
+                  <>
+                    Saved to your{" "}
+                    <Link href="/applications" className="underline underline-offset-4">
+                      tracker
+                    </Link>{" "}
+                    as ready to send
+                  </>
+                ) : (
+                  "Finished without saving"
+                )}
               </AlertTitle>
               <AlertDescription className="whitespace-pre-wrap">{state.message}</AlertDescription>
             </Alert>
